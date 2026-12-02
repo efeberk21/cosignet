@@ -15,10 +15,13 @@ own() { curl -s -m 120 -X POST "$D/owner/$1" ${2:+-H "x-owner-token: $2"}; }
 
 echo "== unit tests"; npm test 2>&1 | grep -q "ℹ fail 0" && check "policy + mandate unit tests" ok ok || check "unit tests" fail ok
 
-node --env-file=.env src/seller.ts > data/smoke/seller.log 2>&1 & SP=$!
+# The ledger here is throwaway, so the seller's on-chain budget audit is checked separately below
+# (it would otherwise refuse once real on-chain spending today exceeds the daily cap).
+SELLER_CHAIN_AUDIT=false node --env-file=.env src/seller.ts > data/smoke/seller.log 2>&1 & SP=$!
+SELLER_PORT=4043 SELLER_PAYEE_ENV=OTHER_WALLET_FILE node --env-file=.env src/seller.ts > data/smoke/other.log 2>&1 & OP=$!
 node --env-file=.env src/tughra.ts > data/smoke/tughra.log 2>&1 & TP=$!
-trap 'kill $SP $TP 2>/dev/null' EXIT
-for i in $(seq 1 30); do curl -s $D/status >/dev/null && curl -s $S/ >/dev/null && break; sleep 1; done
+trap 'kill $SP $OP $TP 2>/dev/null' EXIT
+for i in $(seq 1 30); do curl -s $D/status >/dev/null && curl -s $S/ >/dev/null && curl -s http://localhost:4043/ >/dev/null && break; sleep 1; done
 
 echo "== registry (on chain)"
 SHOW=$(node --env-file=.env src/pin.ts show 2>/dev/null)
@@ -46,6 +49,30 @@ echo "== freeze"
 check "freeze" "$(own freeze $TOK | field frozen)" true
 check "payment while frozen refused" "$(buy weather | field reason)" frozen
 check "unfreeze" "$(own unfreeze $TOK | field frozen)" false
+
+echo "== payee rule: only Verified-by-Concordium sellers"
+check "unbadged seller refused by the signer" "$(curl -s -m 60 -X POST $D/fetch -H 'content-type: application/json' -d '{"url":"http://localhost:4043/reports/weather"}' | field reason)" payee_not_allowed
+
+echo "== seller's independent on-chain audit"
+AUDIT=$(node --env-file=.env -e '
+import("./src/verify.ts").then(async ({ verifyPayer, agentSpending }) => {
+  const a = JSON.parse(require("fs").readFileSync("registry/agent.json","utf8"));
+  const v = await verifyPayer({ badge: a.badge, payer: "3k3YJ4GCcNJDdp7qN4Hd9KjkE11djnJXAW25SjRGeFvn7etdBW", payee: "3o4S2qdd8zM2Tp2TkPiTeSepkCYHjxSRgkvmRd4h5GcP5rZZfF", amount: 1n, payeeBadged: true });
+  console.log(v.ok ? (BigInt(v.spent.period) >= 6000000n ? "sees-spending" : "spent-too-low:" + v.spent.period) : v.reason); process.exit(0);
+});' 2>/dev/null)
+check "audit reads this run's payments from the chain" "$AUDIT" sees-spending
+
+echo "== on-chain kill switch"
+node --env-file=.env src/pin.ts freeze >/dev/null 2>&1
+check "signer refuses while frozen on chain" "$(buy weather | field reason)" frozen_on_chain
+SELLER_SIDE=$(node --env-file=.env -e '
+import("./src/verify.ts").then(async ({ verifyPayer }) => {
+  const a = JSON.parse(require("fs").readFileSync("registry/agent.json","utf8"));
+  const v = await verifyPayer({ badge: a.badge, payer: "3k3YJ4GCcNJDdp7qN4Hd9KjkE11djnJXAW25SjRGeFvn7etdBW", payee: "3o4S2qdd8zM2Tp2TkPiTeSepkCYHjxSRgkvmRd4h5GcP5rZZfF", amount: 1n, payeeBadged: true, audit: false });
+  console.log(v.ok ? "accepted" : v.reason); process.exit(0);
+});' 2>/dev/null)
+check "sellers refuse while frozen on chain" "$SELLER_SIDE" frozen_on_chain
+node --env-file=.env src/pin.ts unfreeze >/dev/null 2>&1
 
 echo "== attacks"
 check "impostor claiming our badge refused by seller" "$(node --env-file=.env src/impostor.ts $S/reports/weather 2>/dev/null | grep -o payer_is_not_agent_wallet)" payer_is_not_agent_wallet

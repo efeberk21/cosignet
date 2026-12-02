@@ -1,5 +1,6 @@
 // Canonical mandate bytes + hash. Same bytes go on chain (setMetadata) and get compared by signer and seller.
 import { createHash } from "node:crypto";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import type { Mandate } from "./policy.ts";
 
 export const MANDATE_KEY = "tughra.mandate.v1";
@@ -19,7 +20,13 @@ export function canonical(v: unknown): string {
 export const mandateBytes = (m: Mandate) => Buffer.from(canonical(m), "utf8");
 export const mandateHash = (m: Mandate) => createHash("sha256").update(mandateBytes(m)).digest("hex");
 
-// On-chain value = base64(canonical JSON): the testnet registry rejects metadata containing '"'
-// (InvalidMetadata -7208; probed 2 Dec), but takes 4000+ bytes, so the whole mandate fits.
-export const encodeOnChain = (m: Mandate) => Buffer.from(mandateBytes(m).toString("base64"), "utf8");
-export const decodeOnChain = (value: Buffer): Mandate => JSON.parse(Buffer.from(value.toString("utf8"), "base64").toString("utf8"));
+// On-chain value = "z1:" + base64(deflate(canonical JSON)). The testnet registry rejects metadata
+// containing '"' (InvalidMetadata -7208) and setMetadata caps its parameter near 512 bytes (values
+// >~478 B fail to parse; probed 2 Dec), so the mandate is compressed. The hash is always over the
+// canonical JSON, never over this encoding. Plain base64 (v1 values) is still readable.
+export const encodeOnChain = (m: Mandate) => Buffer.from("z1:" + deflateRawSync(mandateBytes(m), { level: 9 }).toString("base64"), "utf8");
+export function decodeOnChain(value: Buffer): Mandate {
+  const s = value.toString("utf8");
+  const raw = s.startsWith("z1:") ? inflateRawSync(Buffer.from(s.slice(3), "base64")) : Buffer.from(s, "base64");
+  return JSON.parse(raw.toString("utf8"));
+}
