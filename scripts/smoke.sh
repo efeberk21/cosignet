@@ -6,11 +6,12 @@ cd "$(dirname "$0")/.."
 export TUGHRA_PORT=4040 TUGHRA_DATA=data/smoke SELLER_PORT=4041
 rm -rf data/smoke && mkdir -p data/smoke
 TOK=$(grep '^TUGHRA_OWNER_TOKEN=' .env | cut -d= -f2)
+AT=$(grep '^TUGHRA_AGENT_TOKEN=' .env | cut -d= -f2)
 D=http://127.0.0.1:$TUGHRA_PORT S=http://localhost:$SELLER_PORT
 pass=0 fail=0
 check() { if [ "$2" = "$3" ]; then echo "  ✔ $1"; pass=$((pass+1)); else echo "  ✖ $1 — expected '$3', got '$2'"; fail=$((fail+1)); fi; }
 field() { node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);console.log(process.argv[1].split(".").reduce((o,k)=>o?.[k],j)??"")}catch{console.log("BAD_JSON")}})' "$1"; }
-buy() { curl -s -m 120 -X POST $D/fetch -H 'content-type: application/json' -d "{\"url\":\"$S/reports/$1\"${2:+,\"maxAmount\":\"$2\"}}"; }
+buy() { curl -s -m 120 -X POST $D/fetch -H "x-agent-token: $AT" -H 'content-type: application/json' -d "{\"url\":\"$S/reports/$1\"${2:+,\"maxAmount\":\"$2\"}}"; }
 own() { curl -s -m 120 -X POST "$D/owner/$1" ${2:+-H "x-owner-token: $2"}; }
 
 echo "== unit tests"; npm test 2>&1 | grep -q "ℹ fail 0" && check "policy + mandate unit tests" ok ok || check "unit tests" fail ok
@@ -51,7 +52,7 @@ check "payment while frozen refused" "$(buy weather | field reason)" frozen
 check "unfreeze" "$(own unfreeze $TOK | field frozen)" false
 
 echo "== payee rule: only Verified-by-Concordium sellers"
-check "unbadged seller refused by the signer" "$(curl -s -m 60 -X POST $D/fetch -H 'content-type: application/json' -d '{"url":"http://localhost:4043/reports/weather"}' | field reason)" payee_not_allowed
+check "unbadged seller refused by the signer" "$(curl -s -m 60 -X POST $D/fetch -H "x-agent-token: $AT" -H 'content-type: application/json' -d '{"url":"http://localhost:4043/reports/weather"}' | field reason)" payee_not_allowed
 
 echo "== seller's independent on-chain audit"
 # The audit must see this run's ≥6 CCD on chain, and refuse exactly when real spending + amount exceeds the daily cap.
@@ -80,19 +81,21 @@ check "sellers refuse while frozen on chain" "$SELLER_SIDE" frozen_on_chain
 node --env-file=.env src/pin.ts unfreeze >/dev/null 2>&1
 
 echo "== attacks"
+check "web page can't make the agent pay (no agent token)" "$(curl -s -X POST $D/fetch -H 'content-type: text/plain' -d "{\"url\":\"$S/reports/weather\"}" | field error)" "agent token required"
+check "browser request refused even with the token (Origin set)" "$(curl -s -X POST $D/fetch -H "x-agent-token: $AT" -H 'Origin: https://evil.example' -d "{\"url\":\"$S/reports/weather\"}" | field error)" "agent token required"
 check "impostor claiming our badge refused by seller" "$(node --env-file=.env src/impostor.ts $S/reports/weather 2>/dev/null | grep -o payer_is_not_agent_wallet)" payer_is_not_agent_wallet
 node -e 'const m=require("./registry/mandate.json");m.limits.perPayment="3000000";m.tiers.instantMax="3000000";m.tiers.delayMax="3000000";m.limits.perPeriod="40000000";require("fs").writeFileSync("data/smoke/loose.json",JSON.stringify(m))'
 TUGHRA_PORT=4042 TUGHRA_DATA=data/smoke/t TUGHRA_MANDATE=data/smoke/loose.json node --env-file=.env src/tughra.ts > data/smoke/tamper.log 2>&1 & XP=$!
 for i in $(seq 1 30); do curl -s http://127.0.0.1:4042/status >/dev/null && break; sleep 1; done
-check "signer refuses a locally loosened mandate" "$(curl -s -m 60 -X POST http://127.0.0.1:4042/fetch -H 'content-type: application/json' -d "{\"url\":\"$S/reports/deep-dive\"}" | field reason)" mandate_mismatch
+check "signer refuses a locally loosened mandate" "$(curl -s -m 60 -X POST http://127.0.0.1:4042/fetch -H "x-agent-token: $AT" -H 'content-type: application/json' -d "{\"url\":\"$S/reports/deep-dive\"}" | field reason)" mandate_mismatch
 kill $XP 2>/dev/null
 
 echo "== unsettled payments are reconciled from the chain"
 SELLER_PORT=4044 SELLER_FAULT=after-settle SELLER_CHAIN_AUDIT=false SELLER_TIMEOUT_S=30 node --env-file=.env src/seller.ts > data/smoke/fault-a.log 2>&1 & FA=$!
 SELLER_PORT=4048 SELLER_FAULT=before-settle SELLER_CHAIN_AUDIT=false SELLER_TIMEOUT_S=30 node --env-file=.env src/seller.ts > data/smoke/fault-b.log 2>&1 & FB=$!
 for i in $(seq 1 30); do curl -s http://localhost:4044/ >/dev/null && curl -s http://localhost:4048/ >/dev/null && break; sleep 1; done
-UA=$(curl -s -m 120 -X POST $D/fetch -H 'content-type: application/json' -d '{"url":"http://localhost:4044/reports/weather"}' | field id)
-UB=$(curl -s -m 120 -X POST $D/fetch -H 'content-type: application/json' -d '{"url":"http://localhost:4048/reports/weather"}' | field id)
+UA=$(curl -s -m 120 -X POST $D/fetch -H "x-agent-token: $AT" -H 'content-type: application/json' -d '{"url":"http://localhost:4044/reports/weather"}' | field id)
+UB=$(curl -s -m 120 -X POST $D/fetch -H "x-agent-token: $AT" -H 'content-type: application/json' -d '{"url":"http://localhost:4048/reports/weather"}' | field id)
 st() { curl -s $D/status | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d).recent.find(e=>e.id==='$1')?.status))"; }
 check "seller crashed after broadcast → unsettled (budget kept)" "$(st $UA)" unsettled
 echo "  … waiting for the signatures to expire and reconcile to run"; sleep 85

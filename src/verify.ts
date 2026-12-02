@@ -5,6 +5,7 @@
 import { mcp } from "./registry.ts";
 import { MANDATE_KEY, STATUS_KEY, decodeOnChain, mandateHash } from "./mandate.ts";
 import { periodStart, type Mandate } from "./policy.ts";
+import { REGISTRY } from "./chain.ts";
 
 const WALLET_PROXY = process.env.WALLET_PROXY_URL ?? "https://wallet-proxy.testnet.concordium.com";
 
@@ -77,7 +78,7 @@ export async function verifyPayer(a: { badge: string; payer: string; payee: stri
   const now = a.now ?? Date.now() / 1000;
   const parsed = await mcp("parse_token_address", { token_address: a.badge }).catch(() => null);
   const tokenId = String(parsed?.token_id ?? "");
-  if (!tokenId || Number(parsed?.contract_index) !== 12802) return { ok: false, reason: "badge_not_in_trusted_registry" };
+  if (!tokenId || BigInt(parsed?.contract_index ?? -1) !== REGISTRY.index) return { ok: false, reason: "badge_not_in_trusted_registry" };
   const ag = await mcp("agent_of", { token_id: tokenId });
   if (!ag) return { ok: false, reason: "agent_not_found" };
   if (ag.status !== "Active") return { ok: false, reason: "agent_revoked" };

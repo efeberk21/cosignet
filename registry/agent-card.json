@@ -53,12 +53,13 @@
         }
       },
       {
-        "uri": "https://github.com/efeberk21/tughra#tughra-mandate-extension-v1",
+        "uri": "https://github.com/efeberk21/tughra/blob/main/spec/mandate-extension-v1.md",
         "description": "Tughra spending mandate: this agent only pays within the limits stored on chain under the CIS-8004 metadata key below.",
         "required": false,
         "params": {
           "metadataKey": "tughra.mandate.v1",
-          "encoding": "base64 of canonical JSON (sorted keys, no whitespace); amounts in microCCD",
+          "statusKey": "tughra.status",
+          "encoding": "z1: + base64(deflateRaw(canonical JSON)); identity = sha256(canonical JSON); amounts in microCCD",
           "registry": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0",
           "tokenId": 1663
         }

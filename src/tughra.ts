@@ -9,13 +9,16 @@ import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePayment
 import { EXPLORER_TX, GRPC_URL, NETWORK, loadWallet } from "./chain.ts";
 import { decide, periodStart, validateMandate, type Mandate, type Spend } from "./policy.ts";
 import { mandateHash } from "./mandate.ts";
-import { accountBadged, onChainFrozen, onChainMandate, recentTransfers } from "./verify.ts";
-import { grpc } from "./registry.ts";
+import { accountBadged, agentSpending, onChainFrozen, onChainMandate, recentTransfers } from "./verify.ts";
+import { grpc, mcp } from "./registry.ts";
 
 const PORT = Number(process.env.TUGHRA_PORT ?? 4020);
 const DATA = process.env.TUGHRA_DATA ?? "data";
 const MAX_TIMEOUT_S = 300; // refuse sellers asking for long-lived signed payloads (they could broadcast late)
 const OWNER_TOKEN = process.env.TUGHRA_OWNER_TOKEN ?? randomBytes(16).toString("hex");
+// /fetch spends money, so it needs its own secret: a web page can POST to 127.0.0.1 (CORS "simple"
+// request), but it can't add a custom header without a preflight we never answer.
+const AGENT_TOKEN = process.env.TUGHRA_AGENT_TOKEN ?? randomBytes(16).toString("hex");
 
 // releasing = being paid right now; unsettled = signature left our hands but the outcome is unknown,
 // so the seller may still broadcast it until expiry → keep it reserved.
@@ -44,10 +47,27 @@ for (const e of state.entries) if (e.status === "releasing") Object.assign(e, { 
 const now = () => Math.floor(Date.now() / 1000);
 const client = new Client({ accountAddress: agent.accountAddress, signer: agent.signer }, { grpcUrl: GRPC_URL, useTls: true });
 
-// Paid and pending (reserved) entries count against the budget.
-const spends = (except?: string): Spend[] =>
-  state.entries.filter((e) => RESERVED.includes(e.status) && e.id !== except)
-    .map((e) => ({ amount: BigInt(e.amount), at: e.at }));
+// Budget view = what already left the account + what is reserved. "Already paid" is the larger of our
+// ledger and the chain (the same history verifying sellers audit), so a lost or reset ledger can't
+// reset the budget, and wallet-proxy indexing lag can't hide a payment we just made.
+const ownerAccount: string = (await mcp("agent_of", { token_id: reg.tokenId })).owner_account;
+let chainSpent = { period: 0n, total: 0n };
+async function refreshSpent() {
+  // shortcut: if the history read fails we keep the last value; sellers that audit still re-check. Upgrade: fail closed.
+  try { chainSpent = await agentSpending(agent.address, ownerAccount, mandate); } catch { /* keep last */ }
+}
+function spends(except?: string): Spend[] {
+  const t = now(), issued = mandate.issuedAt ? Date.parse(mandate.issuedAt) / 1000 : 0;
+  const from = Math.max(periodStart(t, mandate.limits.periodSeconds), issued);
+  const mine = state.entries.filter((e) => RESERVED.includes(e.status) && e.id !== except);
+  const reserved = mine.filter((e) => e.status !== "paid").map((e) => ({ amount: BigInt(e.amount), at: e.at }));
+  const paid = mine.filter((e) => e.status === "paid" && e.at >= issued);
+  const sum = (xs: Entry[]) => xs.reduce((a, e) => a + BigInt(e.amount), 0n);
+  const max = (a: bigint, b: bigint) => (a > b ? a : b);
+  const P = max(sum(paid.filter((e) => e.at >= from)), chainSpent.period);
+  const T = max(sum(paid), chainSpent.total);
+  return [...reserved, { amount: P, at: t }, ...(T > P ? [{ amount: T - P, at: from - 1 }] : [])];
+}
 
 // One signature at a time: Concordium nonces are sequential.
 let lock: Promise<unknown> = Promise.resolve();
@@ -97,6 +117,7 @@ async function fetchPaid(url: string, maxAmount?: string) {
   if (q.free) return { status: "free", body: q.body };
   const amount = BigInt(q.req.amount);
   const e: Entry = { id: randomUUID().slice(0, 8), url, payee: q.req.payTo, amount: q.req.amount, status: "pending", at: now() };
+  await refreshSpent();
   const d = maxAmount && amount > BigInt(maxAmount)
     ? { kind: "deny" as const, reason: "over_agent_max_amount" }
     : decide(mandate, { frozen: state.frozen, spends: spends() }, { payee: e.payee, amount, payeeBadged: mandate.payees.anyBadged && await accountBadged(e.payee), now: now() });
@@ -118,6 +139,7 @@ async function release(e: Entry) {
     if (q.free) return Object.assign(e, { status: "cancelled", reason: "resource became free" }), save();
     if (BigInt(q.req.amount) > BigInt(e.amount) || q.req.payTo !== e.payee) return Object.assign(e, { status: "denied", reason: "price_or_payee_changed" }), save();
     e.amount = q.req.amount; // price may have dropped
+    await refreshSpent();
     const d = decide(mandate, { frozen: state.frozen, spends: spends(e.id) }, { payee: e.payee, amount: BigInt(e.amount), payeeBadged: mandate.payees.anyBadged && await accountBadged(e.payee), now: now() });
     if (d.kind === "deny") return Object.assign(e, { status: "denied", reason: d.reason }), save();
     await pay(e, q.req);
@@ -160,6 +182,7 @@ async function refreshChain() {
     const p = await onChainMandate(reg.tokenId);
     chain.frozenOnChain = await onChainFrozen(reg.tokenId);
     chain.mandateOnChain = !!p && mandateHash(p) === LOCAL_HASH;
+    await refreshSpent();
   } catch { /* keep last known values */ }
 }
 void refreshChain();
@@ -190,6 +213,7 @@ createServer(async (req, res) => {
   const [, a, b, id] = url.pathname.split("/");
   try {
     if (req.method === "POST" && a === "fetch") {
+      if (req.headers["x-agent-token"] !== AGENT_TOKEN || req.headers.origin) return send(res, 401, { error: "agent token required" });
       const { url: target, maxAmount } = JSON.parse(await body(req));
       if (typeof target !== "string" || !/^https?:\/\//.test(target)) return send(res, 400, { error: "url required" });
       if (maxAmount !== undefined && !/^\d+$/.test(String(maxAmount))) return send(res, 400, { error: "maxAmount must be microCCD digits" });
@@ -213,6 +237,7 @@ createServer(async (req, res) => {
 }).listen(PORT, "127.0.0.1", () => {
   console.log(`tughra: agent ${agent.address}, mandate ${mandate.id}, http://127.0.0.1:${PORT}`);
   if (!process.env.TUGHRA_OWNER_TOKEN) console.log(`owner token (this run only): ${OWNER_TOKEN}`);
+  if (!process.env.TUGHRA_AGENT_TOKEN) console.log(`agent token (this run only): ${AGENT_TOKEN}`);
 });
 
 function body(req: IncomingMessage): Promise<string> {

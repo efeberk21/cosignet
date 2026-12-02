@@ -77,10 +77,10 @@ if (cmd === "register") {
   card.x402Support = true;
   // Points at the on-chain key, not at a hash, so editing the mandate never forces a card re-pin.
   if (!SELLER) card.capabilities.extensions.push({
-    uri: "https://github.com/efeberk21/tughra#tughra-mandate-extension-v1",
+    uri: "https://github.com/efeberk21/tughra/blob/main/spec/mandate-extension-v1.md",
     description: "Tughra spending mandate: this agent only pays within the limits stored on chain under the CIS-8004 metadata key below.",
     required: false,
-    params: { metadataKey: MANDATE_KEY, encoding: "base64 of canonical JSON (sorted keys, no whitespace); amounts in microCCD", registry: REG, tokenId: Number(token_id) },
+    params: { metadataKey: MANDATE_KEY, statusKey: STATUS_KEY, encoding: "z1: + base64(deflateRaw(canonical JSON)); identity = sha256(canonical JSON); amounts in microCCD", registry: REG, tokenId: Number(token_id) },
   });
   const body = JSON.stringify(card, null, 2) + "\n";
   writeFileSync(CARD_FILE, body);

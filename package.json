@@ -13,7 +13,8 @@
     "tughra": "node --env-file=.env src/tughra.ts",
     "mcp": "node src/mcp.ts",
     "pin": "node --env-file=.env src/pin.ts",
-    "impostor": "node --env-file=.env src/impostor.ts"
+    "impostor": "node --env-file=.env src/impostor.ts",
+    "float": "node --env-file=.env src/float.ts"
   },
   "dependencies": {
     "@concordium/web-sdk": "^12.1.0",

@@ -6,6 +6,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 
 const DAEMON = process.env.TUGHRA_URL ?? "http://127.0.0.1:4020";
+const AGENT_TOKEN = process.env.TUGHRA_AGENT_TOKEN ?? ""; // must match the daemon's; given to the agent, never the owner token
 const server = new McpServer({ name: "tughra", version: "0.1.0" });
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -22,7 +23,7 @@ server.registerTool("tughra_fetch", {
   },
 }, async ({ url, maxCcd }) => {
   const r = await fetch(`${DAEMON}/fetch`, {
-    method: "POST", headers: { "content-type": "application/json" },
+    method: "POST", headers: { "content-type": "application/json", "x-agent-token": AGENT_TOKEN },
     body: JSON.stringify({ url, maxAmount: maxCcd === undefined ? undefined : String(Math.round(maxCcd * 1e6)) }),
   });
   const e = await r.json();
