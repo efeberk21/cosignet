@@ -82,6 +82,10 @@ for i in $(seq 1 30); do curl -s http://127.0.0.1:4042/status >/dev/null && brea
 check "signer refuses a locally loosened mandate" "$(curl -s -m 60 -X POST http://127.0.0.1:4042/fetch -H 'content-type: application/json' -d "{\"url\":\"$S/reports/deep-dive\"}" | field reason)" mandate_mismatch
 kill $XP 2>/dev/null
 
+echo "== tughra-guard inside the official @x402/core resource server"
+G=$(node --env-file=.env src/guard-example.ts 2>/dev/null | tr '\n' ' ')
+check "agent accepted, impostor refused (no settlement)" "$G" "agent: accepted impostor: refused (tughra:payer_is_not_agent_wallet) "
+
 echo "== MCP + dashboard"
 MCP=$(TUGHRA_URL=$D node -e '
 import("@modelcontextprotocol/sdk/client/index.js").then(async ({ Client }) => {
