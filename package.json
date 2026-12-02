@@ -4,6 +4,16 @@
   "description": "Your agent's seal of authority — with limits you set. Bounded, verifiable spending mandates for AI agents on Concordium.",
   "license": "MIT",
   "type": "module",
-  "workspaces": ["packages/*", "apps/*"],
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test src/*.test.ts"
+  },
+  "dependencies": {
+    "@concordium/web-sdk": "^12.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@x402/concordium": "^2.33.0",
+    "@x402/core": "^2.33.0"
+  }
 }
