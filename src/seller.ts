@@ -6,11 +6,14 @@ import { ExactConcordiumScheme as Facilitator } from "@x402/concordium/exact/fac
 import { toConcordiumFacilitatorSigner } from "@x402/concordium";
 import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from "@x402/core/http";
 import { EXPLORER_TX, GRPC, NETWORK, loadWallet } from "./chain.ts";
+import { accountBadged, verifyPayer } from "./verify.ts";
 
 const PORT = Number(process.env.SELLER_PORT ?? 4021);
 const seller = loadWallet(process.env.SELLER_PAYEE_ENV ?? "SELLER_WALLET_FILE"); // only its address is used
 const sponsor = loadWallet("SPONSOR_WALLET_FILE");
 const facilitator = new Facilitator({ signer: toConcordiumFacilitatorSigner(sponsor.address, sponsor.signer, { ...GRPC, network: NETWORK }) });
+const REQUIRE_MANDATE = process.env.SELLER_REQUIRE_MANDATE !== "false"; // accept only badged agents with a valid Tughra mandate
+const sellerBadged = await accountBadged(seller.address);
 
 const CCD = 1_000_000;
 const CATALOG: Record<string, { price: number; body: string }> = {
@@ -42,9 +45,17 @@ createServer(async (req, res) => {
   try {
     const payload = decodePaymentSignatureHeader(sig);
     if (payload.x402Version !== 2) return send(res, 400, { error: "x402Version must be 2" });
-    // TODO(sat): verify payer is a badged agent with a valid on-chain Tughra mandate before settling.
     const v = await facilitator.verify(payload, requirements as any);
     if (!v.isValid) return send(res, 402, { error: "invalid payment", reason: v.invalidReason });
+    if (REQUIRE_MANDATE) {
+      const badge = req.headers["x-concordium-badge"];
+      if (typeof badge !== "string") return send(res, 403, { error: "refused", reason: "no_badge_header" });
+      const verdict = await verifyPayer({ badge, payer: v.payer!, payee: seller.address, amount: BigInt(item.price), payeeBadged: sellerBadged });
+      if (!verdict.ok) {
+        console.log(`refused ${url.pathname} from ${v.payer}: ${verdict.reason}`);
+        return send(res, 403, { error: "refused", reason: verdict.reason }); // nothing settled, nothing broadcast
+      }
+    }
     const s = await facilitator.settle(payload, requirements as any);
     if (!s.success) return send(res, 402, { error: "settlement failed", reason: s.errorReason });
     console.log(`paid ${item.price / CCD} CCD by ${s.payer} for ${url.pathname}: ${EXPLORER_TX(s.transaction)}`);

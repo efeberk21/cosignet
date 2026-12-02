@@ -8,6 +8,8 @@ import { ExactConcordiumScheme as Client } from "@x402/concordium/exact/client";
 import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePaymentSignatureHeader } from "@x402/core/http";
 import { EXPLORER_TX, GRPC_URL, NETWORK, loadWallet } from "./chain.ts";
 import { decide, periodStart, validateMandate, type Mandate, type Spend } from "./policy.ts";
+import { mandateHash } from "./mandate.ts";
+import { accountBadged, onChainMandate } from "./verify.ts";
 
 const PORT = Number(process.env.TUGHRA_PORT ?? 4020);
 const DATA = process.env.TUGHRA_DATA ?? "data";
@@ -30,6 +32,8 @@ const agent = loadWallet("AGENT_WALLET_FILE");
 const mandate: Mandate = JSON.parse(readFileSync(process.env.TUGHRA_MANDATE ?? "registry/mandate.json", "utf8"));
 const errs = validateMandate(mandate);
 if (errs.length) throw new Error(`invalid mandate: ${errs.join("; ")}`);
+const reg: { tokenId: string; badge: string } = JSON.parse(readFileSync(process.env.TUGHRA_AGENT ?? "registry/agent.json", "utf8"));
+const LOCAL_HASH = mandateHash(mandate);
 const statePath = `${DATA}/state.json`;
 const state: State = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : { frozen: false, entries: [] };
 const save = () => writeFileSync(statePath, JSON.stringify(state, null, 2));
@@ -63,12 +67,15 @@ async function pay(e: Entry, req: any) {
   e.status = "releasing"; save();
   return serial(async () => {
     if (state.frozen) return Object.assign(e, { status: "denied", reason: "frozen" }), save(); // frozen while waiting for the lock
+    // Fail closed: sign only if the limits we enforce are exactly the ones the owner pinned on chain.
+    const pinned = await onChainMandate(reg.tokenId).catch(() => null);
+    if (!pinned || mandateHash(pinned) !== LOCAL_HASH) return Object.assign(e, { status: "denied", reason: pinned ? "mandate_mismatch" : "mandate_unreadable" }), save();
     let partial;
     try { partial = await client.createPaymentPayload(2, req); }
     catch (err) { return Object.assign(e, { status: "failed", reason: `signing: ${(err as Error).message}` }), save(); } // nothing signed left us
     const payload = { ...partial, accepted: req, resource: { url: e.url, description: e.url, mimeType: "application/json" } };
     try {
-      const r = await fetch(e.url, { headers: { "PAYMENT-SIGNATURE": encodePaymentSignatureHeader(payload as any) }, signal: AbortSignal.timeout(100_000) });
+      const r = await fetch(e.url, { headers: { "PAYMENT-SIGNATURE": encodePaymentSignatureHeader(payload as any), "X-Concordium-Badge": reg.badge }, signal: AbortSignal.timeout(100_000) });
       const body = await r.json().catch(() => null);
       const pres = r.headers.get("payment-response");
       if (r.ok && pres) Object.assign(e, { status: "paid", tx: decodePaymentResponseHeader(pres).transaction, body, at: now() });
@@ -88,7 +95,7 @@ async function fetchPaid(url: string, maxAmount?: string) {
   const e: Entry = { id: randomUUID().slice(0, 8), url, payee: q.req.payTo, amount: q.req.amount, status: "pending", at: now() };
   const d = maxAmount && amount > BigInt(maxAmount)
     ? { kind: "deny" as const, reason: "over_agent_max_amount" }
-    : decide(mandate, { frozen: state.frozen, spends: spends() }, { payee: e.payee, amount, payeeBadged: false, now: now() }); // shortcut: payeeBadged=false until registry lookup lands (Sat)
+    : decide(mandate, { frozen: state.frozen, spends: spends() }, { payee: e.payee, amount, payeeBadged: mandate.payees.anyBadged && await accountBadged(e.payee), now: now() });
   state.entries.push(e);
   if (d.kind === "deny") Object.assign(e, { status: "denied", reason: d.reason });
   else if (d.kind === "delay") e.releaseAt = d.releaseAt;
@@ -107,7 +114,7 @@ async function release(e: Entry) {
     if (q.free) return Object.assign(e, { status: "cancelled", reason: "resource became free" }), save();
     if (BigInt(q.req.amount) > BigInt(e.amount) || q.req.payTo !== e.payee) return Object.assign(e, { status: "denied", reason: "price_or_payee_changed" }), save();
     e.amount = q.req.amount; // price may have dropped
-    const d = decide(mandate, { frozen: state.frozen, spends: spends(e.id) }, { payee: e.payee, amount: BigInt(e.amount), payeeBadged: false, now: now() });
+    const d = decide(mandate, { frozen: state.frozen, spends: spends(e.id) }, { payee: e.payee, amount: BigInt(e.amount), payeeBadged: mandate.payees.anyBadged && await accountBadged(e.payee), now: now() });
     if (d.kind === "deny") return Object.assign(e, { status: "denied", reason: d.reason }), save();
     await pay(e, q.req);
   } catch (err) {
