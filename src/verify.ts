@@ -61,6 +61,16 @@ export async function agentSpending(agent: string, owner: string, m: Mandate, no
   return { period, total };
 }
 
+// Recent successful outgoing CCD transfers of an account (newest first).
+export async function recentTransfers(account: string, limit = 200) {
+  const r = await fetch(`${WALLET_PROXY}/v1/accTransactions/${account}?limit=${limit}&order=descending`, { signal: AbortSignal.timeout(15_000) });
+  if (!r.ok) throw new Error(`wallet-proxy ${r.status}`);
+  const { transactions } = (await r.json()) as { transactions: any[] };
+  return transactions
+    .filter((t) => t.details?.type === "transfer" && t.details.outcome === "success" && t.details.transferSource === account)
+    .map((t) => ({ hash: t.transactionHash as string, to: t.details.transferDestination as string, amount: String(t.details.transferAmount), at: t.blockTime as number }));
+}
+
 // Seller side: is `payer` the wallet of a valid, badged, unfrozen agent whose on-chain mandate allows
 // paying `amount` microCCD to `payee` right now, given what the agent has already spent on chain?
 export async function verifyPayer(a: { badge: string; payer: string; payee: string; amount: bigint; payeeBadged?: boolean; now?: number; audit?: boolean }): Promise<Verdict> {

@@ -14,6 +14,7 @@ const sponsor = loadWallet("SPONSOR_WALLET_FILE");
 const facilitator = new Facilitator({ signer: toConcordiumFacilitatorSigner(sponsor.address, sponsor.signer, { ...GRPC, network: NETWORK }) });
 const REQUIRE_MANDATE = process.env.SELLER_REQUIRE_MANDATE !== "false"; // accept only badged agents with a valid Tughra mandate
 const CHAIN_AUDIT = process.env.SELLER_CHAIN_AUDIT !== "false"; // re-check the agent's budgets against its on-chain spending
+const FAULT = process.env.SELLER_FAULT; // tests only: "before-settle" | "after-settle"
 
 const CCD = 1_000_000;
 const CATALOG: Record<string, { price: number; body: string }> = {
@@ -25,7 +26,7 @@ const CATALOG: Record<string, { price: number; body: string }> = {
 
 const requirementsFor = (price: number) => ({
   scheme: "exact", network: NETWORK, asset: "CCD", amount: String(price), payTo: seller.address,
-  maxTimeoutSeconds: 120, extra: { feePayer: sponsor.address },
+  maxTimeoutSeconds: Number(process.env.SELLER_TIMEOUT_S ?? 120), extra: { feePayer: sponsor.address },
 });
 
 createServer(async (req, res) => {
@@ -55,7 +56,10 @@ createServer(async (req, res) => {
         return send(res, 403, { error: "refused", reason: verdict.reason }); // nothing settled, nothing broadcast
       }
     }
+    // Test-only fault injection: a seller that dies before / after broadcasting (exercises the signer's reconcile).
+    if (FAULT === "before-settle") return send(res, 502, { error: "seller crashed (nothing broadcast)" });
     const s = await facilitator.settle(payload, requirements as any);
+    if (FAULT === "after-settle") return send(res, 502, { error: "seller crashed (payment was broadcast)" });
     if (!s.success) return send(res, 402, { error: "settlement failed", reason: s.errorReason });
     console.log(`paid ${item.price / CCD} CCD by ${s.payer} for ${url.pathname}: ${EXPLORER_TX(s.transaction)}`);
     res.setHeader("PAYMENT-RESPONSE", encodePaymentResponseHeader(s));

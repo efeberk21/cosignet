@@ -9,7 +9,7 @@ import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePayment
 import { EXPLORER_TX, GRPC_URL, NETWORK, loadWallet } from "./chain.ts";
 import { decide, periodStart, validateMandate, type Mandate, type Spend } from "./policy.ts";
 import { mandateHash } from "./mandate.ts";
-import { accountBadged, onChainFrozen, onChainMandate } from "./verify.ts";
+import { accountBadged, onChainFrozen, onChainMandate, recentTransfers } from "./verify.ts";
 import { grpc } from "./registry.ts";
 
 const PORT = Number(process.env.TUGHRA_PORT ?? 4020);
@@ -25,6 +25,7 @@ type Entry = {
   id: string; url: string; payee: string; amount: string; status: Status; at: number;
   releaseAt?: number | null; // pending: unix s for delay tier, null = waits for owner approval
   reason?: string; tx?: string; body?: unknown;
+  signedAt?: number; signedUntil?: number; // window in which our signed payload could land on chain
 };
 type State = { frozen: boolean; entries: Entry[] };
 
@@ -39,7 +40,7 @@ const statePath = `${DATA}/state.json`;
 const state: State = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : { frozen: false, entries: [] };
 const save = () => writeFileSync(statePath, JSON.stringify(state, null, 2));
 // A crash mid-payment leaves "releasing" entries whose signature may be out there.
-for (const e of state.entries) if (e.status === "releasing") Object.assign(e, { status: "unsettled", reason: "daemon restarted mid-payment" });
+for (const e of state.entries) if (e.status === "releasing") Object.assign(e, { status: "unsettled", reason: "daemon restarted mid-payment", signedAt: e.signedAt ?? e.at, signedUntil: e.signedUntil ?? e.at + MAX_TIMEOUT_S });
 const now = () => Math.floor(Date.now() / 1000);
 const client = new Client({ accountAddress: agent.accountAddress, signer: agent.signer }, { grpcUrl: GRPC_URL, useTls: true });
 
@@ -75,13 +76,14 @@ async function pay(e: Entry, req: any) {
     let partial;
     try { partial = await client.createPaymentPayload(2, req); }
     catch (err) { return Object.assign(e, { status: "failed", reason: `signing: ${(err as Error).message}` }), save(); } // nothing signed left us
+    Object.assign(e, { signedAt: now(), signedUntil: now() + req.maxTimeoutSeconds }); save();
     const payload = { ...partial, accepted: req, resource: { url: e.url, description: e.url, mimeType: "application/json" } };
     try {
       const r = await fetch(e.url, { headers: { "PAYMENT-SIGNATURE": encodePaymentSignatureHeader(payload as any), "X-Concordium-Badge": reg.badge }, signal: AbortSignal.timeout(100_000) });
       const body = await r.json().catch(() => null);
       const pres = r.headers.get("payment-response");
       if (r.ok && pres) Object.assign(e, { status: "paid", tx: decodePaymentResponseHeader(pres).transaction, body, at: now() });
-      // shortcut: we can't tell if the seller broadcast it; stays reserved. Upgrade: reconcile by tx hash on chain.
+      // We can't tell yet whether the seller broadcast it: keep it reserved until reconcile() decides from the chain.
       else Object.assign(e, { status: "unsettled", reason: `seller returned ${r.status}: ${JSON.stringify(body)}` });
     } catch (err) {
       Object.assign(e, { status: "unsettled", reason: `no seller response: ${(err as Error).message}` });
@@ -128,6 +130,26 @@ setInterval(() => {
   if (state.frozen) return;
   for (const e of state.entries) if (e.status === "pending" && e.releaseAt && e.releaseAt <= now()) void release(e);
 }, 1000);
+
+// Settle "unsettled" entries from the chain: if a matching agent → payee transfer landed inside the
+// signature's validity window it was paid; once the window has passed without one, the signature is
+// dead and the reserved budget is released.
+// shortcut: matches by payee + amount + time window (the final tx hash includes the sponsor's signature,
+// so we can't predict it); two identical unsettled payments in one window could swap tx links.
+async function reconcile() {
+  const open = state.entries.filter((e) => e.status === "unsettled");
+  if (!open.length) return;
+  const known = new Set(state.entries.map((e) => e.tx).filter(Boolean));
+  const landed = (await recentTransfers(agent.address)).filter((t) => !known.has(t.hash));
+  for (const e of open) {
+    const from = (e.signedAt ?? e.at) - 10, until = (e.signedUntil ?? e.at + MAX_TIMEOUT_S) + 10;
+    const hit = landed.find((t) => t.to === e.payee && t.amount === e.amount && t.at >= from && t.at <= until && !known.has(t.hash));
+    if (hit) { known.add(hit.hash); Object.assign(e, { status: "paid", tx: hit.hash, reason: "reconciled from chain (seller never confirmed)" }); }
+    else if (now() > until + 20) Object.assign(e, { status: "failed", reason: "signature expired without landing on chain; budget released" });
+  }
+  save();
+}
+setInterval(() => void reconcile().catch(() => {}), 15_000);
 
 // Chain facts for the dashboard, refreshed in the background: the agent's float (= worst-case loss)
 // and whether the pinned mandate still matches the one we enforce.

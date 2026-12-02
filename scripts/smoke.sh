@@ -54,13 +54,18 @@ echo "== payee rule: only Verified-by-Concordium sellers"
 check "unbadged seller refused by the signer" "$(curl -s -m 60 -X POST $D/fetch -H 'content-type: application/json' -d '{"url":"http://localhost:4043/reports/weather"}' | field reason)" payee_not_allowed
 
 echo "== seller's independent on-chain audit"
+# The audit must see this run's ≥6 CCD on chain, and refuse exactly when real spending + amount exceeds the daily cap.
 AUDIT=$(node --env-file=.env -e '
 import("./src/verify.ts").then(async ({ verifyPayer, agentSpending }) => {
-  const a = JSON.parse(require("fs").readFileSync("registry/agent.json","utf8"));
-  const v = await verifyPayer({ badge: a.badge, payer: "3k3YJ4GCcNJDdp7qN4Hd9KjkE11djnJXAW25SjRGeFvn7etdBW", payee: "3o4S2qdd8zM2Tp2TkPiTeSepkCYHjxSRgkvmRd4h5GcP5rZZfF", amount: 1n, payeeBadged: true });
-  console.log(v.ok ? (BigInt(v.spent.period) >= 6000000n ? "sees-spending" : "spent-too-low:" + v.spent.period) : v.reason); process.exit(0);
+  const fs = require("fs"), a = JSON.parse(fs.readFileSync("registry/agent.json","utf8")), m = JSON.parse(fs.readFileSync("registry/mandate.json","utf8"));
+  const AG = "3k3YJ4GCcNJDdp7qN4Hd9KjkE11djnJXAW25SjRGeFvn7etdBW", amount = 1000000n;
+  const s = await agentSpending(AG, "3atTs2xKoZ4BWBTsnDMUsm7XNaNksqU7bHxV8an8b8coWXh71K", m);
+  const v = await verifyPayer({ badge: a.badge, payer: AG, payee: "3o4S2qdd8zM2Tp2TkPiTeSepkCYHjxSRgkvmRd4h5GcP5rZZfF", amount, payeeBadged: true });
+  const over = s.period + amount > BigInt(m.limits.perPeriod);
+  const consistent = over ? v.reason === "over_period_budget_on_chain" : v.ok;
+  console.log(s.period >= 6000000n && consistent ? "consistent" : `period=${s.period} verdict=${v.ok ? "ok" : v.reason}`); process.exit(0);
 });' 2>/dev/null)
-check "audit reads this run's payments from the chain" "$AUDIT" sees-spending
+check "audit sees on-chain spending and refuses exactly at the daily cap" "$AUDIT" consistent
 
 echo "== on-chain kill switch"
 node --env-file=.env src/pin.ts freeze >/dev/null 2>&1
@@ -81,6 +86,19 @@ TUGHRA_PORT=4042 TUGHRA_DATA=data/smoke/t TUGHRA_MANDATE=data/smoke/loose.json n
 for i in $(seq 1 30); do curl -s http://127.0.0.1:4042/status >/dev/null && break; sleep 1; done
 check "signer refuses a locally loosened mandate" "$(curl -s -m 60 -X POST http://127.0.0.1:4042/fetch -H 'content-type: application/json' -d "{\"url\":\"$S/reports/deep-dive\"}" | field reason)" mandate_mismatch
 kill $XP 2>/dev/null
+
+echo "== unsettled payments are reconciled from the chain"
+SELLER_PORT=4044 SELLER_FAULT=after-settle SELLER_CHAIN_AUDIT=false SELLER_TIMEOUT_S=30 node --env-file=.env src/seller.ts > data/smoke/fault-a.log 2>&1 & FA=$!
+SELLER_PORT=4048 SELLER_FAULT=before-settle SELLER_CHAIN_AUDIT=false SELLER_TIMEOUT_S=30 node --env-file=.env src/seller.ts > data/smoke/fault-b.log 2>&1 & FB=$!
+for i in $(seq 1 30); do curl -s http://localhost:4044/ >/dev/null && curl -s http://localhost:4048/ >/dev/null && break; sleep 1; done
+UA=$(curl -s -m 120 -X POST $D/fetch -H 'content-type: application/json' -d '{"url":"http://localhost:4044/reports/weather"}' | field id)
+UB=$(curl -s -m 120 -X POST $D/fetch -H 'content-type: application/json' -d '{"url":"http://localhost:4048/reports/weather"}' | field id)
+st() { curl -s $D/status | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d).recent.find(e=>e.id==='$1')?.status))"; }
+check "seller crashed after broadcast → unsettled (budget kept)" "$(st $UA)" unsettled
+echo "  … waiting for the signatures to expire and reconcile to run"; sleep 85
+check "…then found on chain → paid" "$(st $UA)" paid
+check "seller crashed before broadcast → budget released after expiry" "$(st $UB)" failed
+kill $FA $FB 2>/dev/null
 
 echo "== tughra-guard inside the official @x402/core resource server"
 G=$(node --env-file=.env src/guard-example.ts 2>/dev/null | tr '\n' ' ')
