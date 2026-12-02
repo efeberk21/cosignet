@@ -14,7 +14,10 @@ const DATA = process.env.TUGHRA_DATA ?? "data";
 const MAX_TIMEOUT_S = 300; // refuse sellers asking for long-lived signed payloads (they could broadcast late)
 const OWNER_TOKEN = process.env.TUGHRA_OWNER_TOKEN ?? randomBytes(16).toString("hex");
 
-type Status = "paid" | "pending" | "denied" | "cancelled" | "failed";
+// releasing = being paid right now; unsettled = signature left our hands but the outcome is unknown,
+// so the seller may still broadcast it until expiry → keep it reserved.
+type Status = "paid" | "pending" | "releasing" | "unsettled" | "denied" | "cancelled" | "failed";
+const RESERVED: Status[] = ["paid", "pending", "releasing", "unsettled"];
 type Entry = {
   id: string; url: string; payee: string; amount: string; status: Status; at: number;
   releaseAt?: number | null; // pending: unix s for delay tier, null = waits for owner approval
@@ -24,18 +27,20 @@ type State = { frozen: boolean; entries: Entry[] };
 
 mkdirSync(DATA, { recursive: true });
 const agent = loadWallet("AGENT_WALLET_FILE");
-const mandate: Mandate = JSON.parse(readFileSync(`${DATA}/mandate.json`, "utf8"));
+const mandate: Mandate = JSON.parse(readFileSync(process.env.TUGHRA_MANDATE ?? "registry/mandate.json", "utf8"));
 const errs = validateMandate(mandate);
 if (errs.length) throw new Error(`invalid mandate: ${errs.join("; ")}`);
 const statePath = `${DATA}/state.json`;
 const state: State = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : { frozen: false, entries: [] };
 const save = () => writeFileSync(statePath, JSON.stringify(state, null, 2));
+// A crash mid-payment leaves "releasing" entries whose signature may be out there.
+for (const e of state.entries) if (e.status === "releasing") Object.assign(e, { status: "unsettled", reason: "daemon restarted mid-payment" });
 const now = () => Math.floor(Date.now() / 1000);
 const client = new Client({ accountAddress: agent.accountAddress, signer: agent.signer }, { grpcUrl: GRPC_URL, useTls: true });
 
 // Paid and pending (reserved) entries count against the budget.
 const spends = (except?: string): Spend[] =>
-  state.entries.filter((e) => (e.status === "paid" || e.status === "pending") && e.id !== except)
+  state.entries.filter((e) => RESERVED.includes(e.status) && e.id !== except)
     .map((e) => ({ amount: BigInt(e.amount), at: e.at }));
 
 // One signature at a time: Concordium nonces are sequential.
@@ -55,14 +60,23 @@ async function quote(url: string) {
 
 // Sign at the moment of payment only, then retry the request with the payment attached.
 async function pay(e: Entry, req: any) {
+  e.status = "releasing"; save();
   return serial(async () => {
-    const partial = await client.createPaymentPayload(2, req);
+    if (state.frozen) return Object.assign(e, { status: "denied", reason: "frozen" }), save(); // frozen while waiting for the lock
+    let partial;
+    try { partial = await client.createPaymentPayload(2, req); }
+    catch (err) { return Object.assign(e, { status: "failed", reason: `signing: ${(err as Error).message}` }), save(); } // nothing signed left us
     const payload = { ...partial, accepted: req, resource: { url: e.url, description: e.url, mimeType: "application/json" } };
-    const r = await fetch(e.url, { headers: { "PAYMENT-SIGNATURE": encodePaymentSignatureHeader(payload as any) } });
-    const body = await r.json().catch(() => null);
-    const pres = r.headers.get("payment-response");
-    if (r.ok && pres) Object.assign(e, { status: "paid", tx: decodePaymentResponseHeader(pres).transaction, body, at: now() });
-    else Object.assign(e, { status: "failed", reason: `seller returned ${r.status}: ${JSON.stringify(body)}` });
+    try {
+      const r = await fetch(e.url, { headers: { "PAYMENT-SIGNATURE": encodePaymentSignatureHeader(payload as any) }, signal: AbortSignal.timeout(100_000) });
+      const body = await r.json().catch(() => null);
+      const pres = r.headers.get("payment-response");
+      if (r.ok && pres) Object.assign(e, { status: "paid", tx: decodePaymentResponseHeader(pres).transaction, body, at: now() });
+      // shortcut: we can't tell if the seller broadcast it; stays reserved. Upgrade: reconcile by tx hash on chain.
+      else Object.assign(e, { status: "unsettled", reason: `seller returned ${r.status}: ${JSON.stringify(body)}` });
+    } catch (err) {
+      Object.assign(e, { status: "unsettled", reason: `no seller response: ${(err as Error).message}` });
+    }
     save();
   });
 }
@@ -86,11 +100,13 @@ async function fetchPaid(url: string, maxAmount?: string) {
 
 // Release a queued payment: fresh quote, re-check policy (tiers already satisfied), then pay.
 async function release(e: Entry) {
-  e.releaseAt = undefined; // stop the timer picking it up twice
+  if (e.status !== "pending") return; // timer and owner approve can race; only one wins
+  e.status = "releasing"; e.releaseAt = undefined; save();
   try {
     const q = await quote(e.url);
     if (q.free) return Object.assign(e, { status: "cancelled", reason: "resource became free" }), save();
     if (BigInt(q.req.amount) > BigInt(e.amount) || q.req.payTo !== e.payee) return Object.assign(e, { status: "denied", reason: "price_or_payee_changed" }), save();
+    e.amount = q.req.amount; // price may have dropped
     const d = decide(mandate, { frozen: state.frozen, spends: spends(e.id) }, { payee: e.payee, amount: BigInt(e.amount), payeeBadged: false, now: now() });
     if (d.kind === "deny") return Object.assign(e, { status: "denied", reason: d.reason }), save();
     await pay(e, q.req);
@@ -130,6 +146,7 @@ createServer(async (req, res) => {
     if (req.method === "POST" && a === "fetch") {
       const { url: target, maxAmount } = JSON.parse(await body(req));
       if (typeof target !== "string" || !/^https?:\/\//.test(target)) return send(res, 400, { error: "url required" });
+      if (maxAmount !== undefined && !/^\d+$/.test(String(maxAmount))) return send(res, 400, { error: "maxAmount must be microCCD digits" });
       return send(res, 200, await fetchPaid(target, maxAmount));
     }
     if (req.method === "GET" && a === "status") return send(res, 200, status());
