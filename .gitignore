@@ -12,3 +12,6 @@ keys/
 # Private: our plans, notes, conversations, EGM briefs — never published
 docs/
 CLAUDE.local.md
+
+# Local daemon state (ledger, mandate copy)
+data/
