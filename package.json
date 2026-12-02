@@ -1,0 +1,9 @@
+{
+  "name": "plenipo",
+  "private": true,
+  "description": "Your agent's plenipotentiary — with limits you set. Bounded, verifiable spending mandates for AI agents on Concordium.",
+  "license": "MIT",
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "engines": { "node": ">=20" }
+}

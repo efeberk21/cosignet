@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+# Concordium wallet exports / private keys — never commit
+*.export
+*wallet*.json
+keys/
+*.db
+*.sqlite
+# Private: our plans, notes, conversations, EGM briefs — never published
+docs/
+CLAUDE.local.md
