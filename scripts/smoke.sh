@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# End-to-end smoke test on testnet: every feature, live. Uses a throwaway ledger (data/smoke).
+# Spends ~6.5 test CCD from the agent float (+ sponsor fees). Run from the repo root: bash scripts/smoke.sh
+set -u
+cd "$(dirname "$0")/.."
+export TUGHRA_PORT=4040 TUGHRA_DATA=data/smoke SELLER_PORT=4041
+rm -rf data/smoke && mkdir -p data/smoke
+TOK=$(grep '^TUGHRA_OWNER_TOKEN=' .env | cut -d= -f2)
+D=http://127.0.0.1:$TUGHRA_PORT S=http://localhost:$SELLER_PORT
+pass=0 fail=0
+check() { if [ "$2" = "$3" ]; then echo "  ✔ $1"; pass=$((pass+1)); else echo "  ✖ $1 — expected '$3', got '$2'"; fail=$((fail+1)); fi; }
+field() { node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);console.log(process.argv[1].split(".").reduce((o,k)=>o?.[k],j)??"")}catch{console.log("BAD_JSON")}})' "$1"; }
+buy() { curl -s -m 120 -X POST $D/fetch -H 'content-type: application/json' -d "{\"url\":\"$S/reports/$1\"${2:+,\"maxAmount\":\"$2\"}}"; }
+own() { curl -s -m 120 -X POST "$D/owner/$1" ${2:+-H "x-owner-token: $2"}; }
+
+echo "== unit tests"; npm test 2>&1 | grep -q "ℹ fail 0" && check "policy + mandate unit tests" ok ok || check "unit tests" fail ok
+
+node --env-file=.env src/seller.ts > data/smoke/seller.log 2>&1 & SP=$!
+node --env-file=.env src/tughra.ts > data/smoke/tughra.log 2>&1 & TP=$!
+trap 'kill $SP $TP 2>/dev/null' EXIT
+for i in $(seq 1 30); do curl -s $D/status >/dev/null && curl -s $S/ >/dev/null && break; sleep 1; done
+
+echo "== registry (on chain)"
+SHOW=$(node --env-file=.env src/pin.ts show 2>/dev/null)
+echo "$SHOW" | grep -q "badge_valid: true" && check "badge valid" ok ok || check "badge valid" no ok
+echo "$SHOW" | grep -q "matchesLocal: true" && check "on-chain mandate matches local" ok ok || check "mandate match" no ok
+
+echo "== payments"
+check "instant 0.5 CCD paid (seller verified badge + mandate)" "$(buy weather | field status)" paid
+check "5 CCD refused: over per-payment" "$(buy whale | field reason)" over_per_payment
+check "agent's own maxAmount respected" "$(buy market 1000000 | field reason)" over_agent_max_amount
+DID=$(buy market | field id); check "2 CCD queued (delay tier)" "$(curl -s $D/status | field pending.0.id)" "$DID"
+AID=$(buy deep-dive | field id)
+check "approve without token refused" "$(own approve/$AID | field error)" "owner token required"
+check "3 CCD paid after owner approval" "$(own approve/$AID $TOK | field status)" paid
+CID=$(buy weather >/dev/null; buy market | field id)
+check "owner cancels a queued payment" "$(own cancel/$CID $TOK | field status)" cancelled
+echo "  … waiting for the delay tier to auto-release"; sleep 25
+check "delayed 2 CCD auto-paid" "$(curl -s $D/status | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d).recent.find(e=>e.id==='$DID')?.status))")" paid
+# Spent 6 of 10 today; a pending 3 CCD approval reserves 3 more, so the next 2 CCD must hit the period cap.
+RID=$(buy deep-dive | field id)
+check "period budget enforced (pending reserves budget)" "$(buy market | field reason)" over_period_budget
+own cancel/$RID $TOK >/dev/null
+
+echo "== freeze"
+check "freeze" "$(own freeze $TOK | field frozen)" true
+check "payment while frozen refused" "$(buy weather | field reason)" frozen
+check "unfreeze" "$(own unfreeze $TOK | field frozen)" false
+
+echo "== attacks"
+check "impostor claiming our badge refused by seller" "$(node --env-file=.env src/impostor.ts $S/reports/weather 2>/dev/null | grep -o payer_is_not_agent_wallet)" payer_is_not_agent_wallet
+node -e 'const m=require("./registry/mandate.json");m.limits.perPayment="3000000";m.tiers.instantMax="3000000";m.tiers.delayMax="3000000";m.limits.perPeriod="40000000";require("fs").writeFileSync("data/smoke/loose.json",JSON.stringify(m))'
+TUGHRA_PORT=4042 TUGHRA_DATA=data/smoke/t TUGHRA_MANDATE=data/smoke/loose.json node --env-file=.env src/tughra.ts > data/smoke/tamper.log 2>&1 & XP=$!
+for i in $(seq 1 30); do curl -s http://127.0.0.1:4042/status >/dev/null && break; sleep 1; done
+check "signer refuses a locally loosened mandate" "$(curl -s -m 60 -X POST http://127.0.0.1:4042/fetch -H 'content-type: application/json' -d "{\"url\":\"$S/reports/deep-dive\"}" | field reason)" mandate_mismatch
+kill $XP 2>/dev/null
+
+echo "== MCP + dashboard"
+MCP=$(TUGHRA_URL=$D node -e '
+import("@modelcontextprotocol/sdk/client/index.js").then(async ({ Client }) => {
+  const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
+  const c = new Client({ name: "smoke", version: "0" });
+  await c.connect(new StdioClientTransport({ command: "node", args: ["src/mcp.ts"], env: { ...process.env } }));
+  const tools = (await c.listTools()).tools.map(t => t.name).sort().join(",");
+  const r = await c.callTool({ name: "tughra_status", arguments: {} });
+  console.log(tools, JSON.parse(r.content[0].text).mandate); await c.close(); process.exit(0);
+});' 2>/dev/null)
+check "MCP exposes only fetch + status" "$MCP" "tughra_fetch,tughra_status tughra-0001"
+check "dashboard served" "$(curl -s $D/ | grep -o 'Owner console' | head -1)" "Owner console"
+check "dashboard shows on-chain match" "$(sleep 2; curl -s $D/status | field mandateOnChain)" true
+
+echo; echo "passed $pass, failed $fail"; [ $fail -eq 0 ]

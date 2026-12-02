@@ -8,7 +8,12 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test src/*.test.ts"
+    "test": "node --test src/*.test.ts",
+    "seller": "node --env-file=.env src/seller.ts",
+    "tughra": "node --env-file=.env src/tughra.ts",
+    "mcp": "node src/mcp.ts",
+    "pin": "node --env-file=.env src/pin.ts",
+    "impostor": "node --env-file=.env src/impostor.ts"
   },
   "dependencies": {
     "@concordium/web-sdk": "^12.1.0",
