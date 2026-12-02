@@ -51,6 +51,13 @@ test("period budget counts pending reservations and resets at UTC midnight", () 
   assert.equal(decide(m, yesterday, req(1n * CCD)).kind, "allow");
 });
 
+test("spending before issuedAt doesn't count against a newly issued mandate", () => {
+  const s: State = { frozen: false, spends: [{ amount: 9n * CCD, at: now - 3600 }] };
+  assert.equal((decide(m, s, req(2n * CCD)) as any).reason, "over_period_budget");
+  const reissued = { ...m, issuedAt: new Date((now - 60) * 1000).toISOString() };
+  assert.equal(decide(reissued, s, req(2n * CCD)).kind, "delay");
+});
+
 test("total budget across periods", () => {
   const s: State = { frozen: false, spends: [{ amount: 50n * CCD, at: now - 10 * 86400 }] };
   assert.equal((decide(m, s, req(1n)) as any).reason, "over_total_budget");

@@ -10,6 +10,7 @@ export type Mandate = {
   payees: { allow: string[]; anyBadged: boolean }; // allowed if listed, or (anyBadged && payee is badged)
   tiers: { instantMax: string; delayMax: string; delaySeconds: number }; // above delayMax → owner approval
   expiresAt: string; // ISO 8601
+  issuedAt?: string; // ISO 8601; the total budget counts on-chain spending from here (seller audit)
 };
 
 // A ledger entry that counts against the budget: paid, or pending (reserved).
@@ -46,10 +47,12 @@ export function decide(m: Mandate, s: State, r: Request): Decision {
   if (!(m.payees.allow.includes(r.payee) || (m.payees.anyBadged && r.payeeBadged))) return deny("payee_not_allowed");
   if (r.amount > BigInt(L.perPayment)) return deny("over_per_payment");
 
-  const from = periodStart(r.now, L.periodSeconds);
-  const inPeriod = sum(s.spends.filter((x) => x.at >= from));
-  if (inPeriod + r.amount > BigInt(L.perPeriod)) return deny("over_period_budget");
-  if (sum(s.spends) + r.amount > BigInt(L.total)) return deny("over_total_budget");
+  // A newly issued mandate starts counting from issuedAt (the owner re-sets the budget by re-issuing).
+  const issued = m.issuedAt ? Date.parse(m.issuedAt) / 1000 : 0;
+  const counted = s.spends.filter((x) => x.at >= issued);
+  const from = Math.max(periodStart(r.now, L.periodSeconds), issued);
+  if (sum(counted.filter((x) => x.at >= from)) + r.amount > BigInt(L.perPeriod)) return deny("over_period_budget");
+  if (sum(counted) + r.amount > BigInt(L.total)) return deny("over_total_budget");
 
   if (r.amount <= BigInt(m.tiers.instantMax)) return { kind: "allow" };
   if (r.amount <= BigInt(m.tiers.delayMax)) return { kind: "delay", releaseAt: r.now + m.tiers.delaySeconds };
@@ -73,6 +76,7 @@ export function validateMandate(m: Mandate): string[] {
   if (b(m.limits.perPayment) > b(m.limits.perPeriod)) errs.push("perPayment must be <= perPeriod");
   if (b(m.limits.perPeriod) > b(m.limits.total)) errs.push("perPeriod must be <= total");
   if (Number.isNaN(Date.parse(m.expiresAt))) errs.push("expiresAt must be ISO 8601");
+  if (m.issuedAt !== undefined && !(Date.parse(m.issuedAt) < Date.parse(m.expiresAt))) errs.push("issuedAt must be ISO 8601 and before expiresAt");
   return errs;
 }
 

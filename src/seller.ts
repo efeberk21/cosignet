@@ -13,6 +13,7 @@ const seller = loadWallet(process.env.SELLER_PAYEE_ENV ?? "SELLER_WALLET_FILE");
 const sponsor = loadWallet("SPONSOR_WALLET_FILE");
 const facilitator = new Facilitator({ signer: toConcordiumFacilitatorSigner(sponsor.address, sponsor.signer, { ...GRPC, network: NETWORK }) });
 const REQUIRE_MANDATE = process.env.SELLER_REQUIRE_MANDATE !== "false"; // accept only badged agents with a valid Tughra mandate
+const CHAIN_AUDIT = process.env.SELLER_CHAIN_AUDIT !== "false"; // re-check the agent's budgets against its on-chain spending
 const sellerBadged = await accountBadged(seller.address);
 
 const CCD = 1_000_000;
@@ -50,7 +51,7 @@ createServer(async (req, res) => {
     if (REQUIRE_MANDATE) {
       const badge = req.headers["x-concordium-badge"];
       if (typeof badge !== "string") return send(res, 403, { error: "refused", reason: "no_badge_header" });
-      const verdict = await verifyPayer({ badge, payer: v.payer!, payee: seller.address, amount: BigInt(item.price), payeeBadged: sellerBadged });
+      const verdict = await verifyPayer({ badge, payer: v.payer!, payee: seller.address, amount: BigInt(item.price), payeeBadged: sellerBadged, audit: CHAIN_AUDIT });
       if (!verdict.ok) {
         console.log(`refused ${url.pathname} from ${v.payer}: ${verdict.reason}`);
         return send(res, 403, { error: "refused", reason: verdict.reason }); // nothing settled, nothing broadcast

@@ -1,0 +1,69 @@
+{
+  "name": "Tughra demo seller",
+  "description": "A paid-report service that sells over x402 in CCD and only accepts payment from badged agents whose on-chain Tughra mandate allows the purchase.",
+  "url": "https://raw.githubusercontent.com/efeberk21/tughra/main/registry/seller-card.json",
+  "version": "1.0.0",
+  "defaultInputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "authentication": {
+    "schemes": []
+  },
+  "skills": [
+    {
+      "id": "paid-reports",
+      "name": "Paid reports",
+      "description": "Weather, market and research reports priced in CCD over x402.",
+      "tags": [
+        "x402",
+        "reports"
+      ]
+    }
+  ],
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "extensions": [
+      {
+        "uri": "https://docs.concordium.com/a2a-extensions/concordium-badge/v1",
+        "description": "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
+        "required": false,
+        "params": {
+          "tokenAddress": "ccd:4221332d34e1694168c2a0c0b3fd0f27/cis-2:JyP9WKcoVjpe4HxYLGfh9",
+          "owner": {
+            "account": "ccd:4221332d34e1694168c2a0c0b3fd0f27:3o4S2qdd8zM2Tp2TkPiTeSepkCYHjxSRgkvmRd4h5GcP5rZZfF"
+          },
+          "agentWallet": "ccd:4221332d34e1694168c2a0c0b3fd0f27:3o4S2qdd8zM2Tp2TkPiTeSepkCYHjxSRgkvmRd4h5GcP5rZZfF",
+          "contracts": {
+            "cis8004": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0",
+            "cis8": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12801.0"
+          },
+          "verify": "Resolve tokenAddress via CIS-8004 agent_of; confirm owner + status=Active + card SHA-256 == metadata_hash.",
+          "verification": {
+            "service": "Concordium Agent Registry",
+            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9WKcoVjpe4HxYLGfh9",
+            "mcp": "https://agent-registry-mcp.concordium.com/mcp",
+            "docs": "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html"
+          }
+        }
+      }
+    ]
+  },
+  "provider": {
+    "organization": "Tughra",
+    "url": "https://github.com/efeberk21/tughra"
+  },
+  "documentationUrl": "https://github.com/efeberk21/tughra",
+  "registrations": [
+    {
+      "agentId": 1665,
+      "agentRegistry": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0"
+    }
+  ],
+  "x402Support": true
+}

@@ -1,10 +1,23 @@
 {
   "id": "tughra-0001",
-  "version": 1,
+  "version": 2,
   "agent": "3k3YJ4GCcNJDdp7qN4Hd9KjkE11djnJXAW25SjRGeFvn7etdBW",
   "asset": "CCD",
-  "limits": { "perPayment": "3000000", "perPeriod": "10000000", "periodSeconds": 86400, "total": "50000000" },
-  "payees": { "allow": ["3o4S2qdd8zM2Tp2TkPiTeSepkCYHjxSRgkvmRd4h5GcP5rZZfF"], "anyBadged": false },
-  "tiers": { "instantMax": "1000000", "delayMax": "2000000", "delaySeconds": 20 },
-  "expiresAt": "2026-12-31T23:59:59Z"
+  "limits": {
+    "perPayment": "3000000",
+    "perPeriod": "10000000",
+    "periodSeconds": 86400,
+    "total": "50000000"
+  },
+  "payees": {
+    "allow": [],
+    "anyBadged": true
+  },
+  "tiers": {
+    "instantMax": "1000000",
+    "delayMax": "2000000",
+    "delaySeconds": 20
+  },
+  "expiresAt": "2026-12-31T23:59:59Z",
+  "issuedAt": "2026-12-02T20:04:54Z"
 }

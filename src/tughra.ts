@@ -9,7 +9,7 @@ import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePayment
 import { EXPLORER_TX, GRPC_URL, NETWORK, loadWallet } from "./chain.ts";
 import { decide, periodStart, validateMandate, type Mandate, type Spend } from "./policy.ts";
 import { mandateHash } from "./mandate.ts";
-import { accountBadged, onChainMandate } from "./verify.ts";
+import { accountBadged, onChainFrozen, onChainMandate } from "./verify.ts";
 import { grpc } from "./registry.ts";
 
 const PORT = Number(process.env.TUGHRA_PORT ?? 4020);
@@ -71,6 +71,7 @@ async function pay(e: Entry, req: any) {
     // Fail closed: sign only if the limits we enforce are exactly the ones the owner pinned on chain.
     const pinned = await onChainMandate(reg.tokenId).catch(() => null);
     if (!pinned || mandateHash(pinned) !== LOCAL_HASH) return Object.assign(e, { status: "denied", reason: pinned ? "mandate_mismatch" : "mandate_unreadable" }), save();
+    if (await onChainFrozen(reg.tokenId).catch(() => true)) return Object.assign(e, { status: "denied", reason: "frozen_on_chain" }), save();
     let partial;
     try { partial = await client.createPaymentPayload(2, req); }
     catch (err) { return Object.assign(e, { status: "failed", reason: `signing: ${(err as Error).message}` }), save(); } // nothing signed left us
@@ -130,11 +131,12 @@ setInterval(() => {
 
 // Chain facts for the dashboard, refreshed in the background: the agent's float (= worst-case loss)
 // and whether the pinned mandate still matches the one we enforce.
-const chain = { agentBalance: null as string | null, mandateOnChain: null as boolean | null };
+const chain = { agentBalance: null as string | null, mandateOnChain: null as boolean | null, frozenOnChain: null as boolean | null };
 async function refreshChain() {
   try {
     chain.agentBalance = String((await grpc().getAccountInfo(agent.accountAddress)).accountAmount.microCcdAmount);
     const p = await onChainMandate(reg.tokenId);
+    chain.frozenOnChain = await onChainFrozen(reg.tokenId);
     chain.mandateOnChain = !!p && mandateHash(p) === LOCAL_HASH;
   } catch { /* keep last known values */ }
 }
