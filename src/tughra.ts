@@ -10,6 +10,7 @@ import { EXPLORER_TX, GRPC_URL, NETWORK, loadWallet } from "./chain.ts";
 import { decide, periodStart, validateMandate, type Mandate, type Spend } from "./policy.ts";
 import { mandateHash } from "./mandate.ts";
 import { accountBadged, onChainMandate } from "./verify.ts";
+import { grpc } from "./registry.ts";
 
 const PORT = Number(process.env.TUGHRA_PORT ?? 4020);
 const DATA = process.env.TUGHRA_DATA ?? "data";
@@ -127,12 +128,26 @@ setInterval(() => {
   for (const e of state.entries) if (e.status === "pending" && e.releaseAt && e.releaseAt <= now()) void release(e);
 }, 1000);
 
+// Chain facts for the dashboard, refreshed in the background: the agent's float (= worst-case loss)
+// and whether the pinned mandate still matches the one we enforce.
+const chain = { agentBalance: null as string | null, mandateOnChain: null as boolean | null };
+async function refreshChain() {
+  try {
+    chain.agentBalance = String((await grpc().getAccountInfo(agent.accountAddress)).accountAmount.microCcdAmount);
+    const p = await onChainMandate(reg.tokenId);
+    chain.mandateOnChain = !!p && mandateHash(p) === LOCAL_HASH;
+  } catch { /* keep last known values */ }
+}
+void refreshChain();
+setInterval(refreshChain, 15_000);
+
 function status() {
   const L = mandate.limits, s = spends(), from = periodStart(now(), L.periodSeconds);
   const period = s.filter((x) => x.at >= from).reduce((a, x) => a + x.amount, 0n);
   const total = s.reduce((a, x) => a + x.amount, 0n);
   return {
     agent: agent.address, mandate: mandate.id, frozen: state.frozen, expiresAt: mandate.expiresAt,
+    badge: reg.badge, tokenId: reg.tokenId, mandateHash: LOCAL_HASH, limits: L, tiers: mandate.tiers, payees: mandate.payees, ...chain,
     periodRemaining: String(BigInt(L.perPeriod) - period), totalRemaining: String(BigInt(L.total) - total),
     pending: state.entries.filter((e) => e.status === "pending").map(view),
     recent: state.entries.slice(-10).reverse().map(view),
@@ -157,6 +172,7 @@ createServer(async (req, res) => {
       return send(res, 200, await fetchPaid(target, maxAmount));
     }
     if (req.method === "GET" && a === "status") return send(res, 200, status());
+    if (req.method === "GET" && a === "") return void res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(readFileSync(new URL("./dashboard.html", import.meta.url)));
     if (req.method === "POST" && a === "owner") {
       if (!owner(req)) return send(res, 401, { error: "owner token required" });
       if (b === "freeze") { state.frozen = true; for (const e of state.entries) if (e.status === "pending") Object.assign(e, { status: "cancelled", reason: "frozen" }); save(); return send(res, 200, status()); }
