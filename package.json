@@ -1,7 +1,7 @@
 {
-  "name": "plenipo",
+  "name": "tughra",
   "private": true,
-  "description": "Your agent's plenipotentiary — with limits you set. Bounded, verifiable spending mandates for AI agents on Concordium.",
+  "description": "Your agent's seal of authority — with limits you set. Bounded, verifiable spending mandates for AI agents on Concordium.",
   "license": "MIT",
   "type": "module",
   "workspaces": ["packages/*", "apps/*"],
