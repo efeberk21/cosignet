@@ -64,6 +64,7 @@
   a { color: var(--gold); }
   .owner { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
   input { flex: 1; background: var(--ink); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 8px 10px; font: 13px var(--mono); }
+  .wallet { display: flex; gap: 8px; align-items: center; margin-top: 16px; font-size: 13px; } .wallet span { flex: 1; }
   .msg { min-height: 20px; color: var(--bad); font-size: 13px; margin-top: 8px; }
   .row { display: flex; gap: 8px; margin-top: 8px; } .row button { flex: 1; }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--gold); border-radius: 14px; padding: 22px; width: min(560px, 92vw); }
@@ -113,7 +114,8 @@
       <h2 id="h-mandate">Mandate</h2>
       <div class="tiers" id="tiers"></div>
       <dl id="limits"></dl>
-      <div class="row" style="margin-top:16px"><button id="edit">Edit mandate</button><button id="killswitch" class="danger">Kill switch on chain</button></div>
+      <div class="wallet"><span id="walletState">Wallet: checking…</span><button id="walletConnect">Connect owner account</button><button id="walletSwitch">Switch account</button></div>
+      <div class="row" style="margin-top:8px"><button id="edit">Edit mandate</button><button id="killswitch" class="danger">Kill switch on chain</button></div>
       <div id="vaultBox" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
         <h2 style="font-size:15px;margin-bottom:10px">Vault <small style="font:12px var(--mono);color:var(--muted)" id="vaultAddr"></small></h2>
         <dl id="vaultdl"></dl>
@@ -188,6 +190,7 @@ function render(s) {
   $("killswitch").textContent = s.frozenOnChain ? "Lift on-chain kill switch" : "Kill switch on chain";
   $("killswitch").className = s.frozenOnChain ? "primary" : "danger";
   cur = s;
+  paintWallet();
 
   const L = s.limits, T = s.tiers;
   $("period").textContent = ccd(s.periodRemaining); $("periodOf").textContent = "of " + ccd(L.perPeriod) + " per day";
@@ -253,6 +256,47 @@ async function sdk() {
   return window.concordiumSDK;
 }
 
+// Which wallet account this page sees. The wallet API connects but can't disconnect. Events don't fire for every
+// change (e.g. connecting the owner from inside the wallet), so we also poll the selected account (no popup) and the
+// owner fixes a wrong connection without reloading: select the owner in the wallet, press Connect.
+let walletAcct, walletHooked = false;
+async function wallet() { for (let i = 0; i < 20 && !window.concordium; i++) await sleep(100); return window.concordium; }
+async function walletWatch() {
+  const w = await wallet();
+  if (w && !walletHooked) {
+    walletHooked = true;
+    w.on?.("accountChanged", (a) => { walletAcct = a; paintWallet(); });
+    w.on?.("accountDisconnected", () => { walletAcct = undefined; paintWallet(); });
+  }
+  const poll = async () => {
+    const a = await Promise.race([w?.getMostRecentlySelectedAccount?.().catch(() => undefined), sleep(2000)]);
+    if (a !== walletAcct) { walletAcct = a ?? undefined; paintWallet(); }
+  };
+  paintWallet(); await poll(); if (w) setInterval(poll, 2000);
+}
+function paintWallet() {
+  const o = cur?.owner, isOwner = !!walletAcct && walletAcct === o;
+  $("walletState").innerHTML = !window.concordium ? `<b class="t-bad">Concordium Wallet not found</b>`
+    : !walletAcct ? `Wallet: the owner account ${esc(short(cur?.owner))} isn't connected to this page`
+    : isOwner ? `Wallet: <b class="t-ok">${esc(short(walletAcct))} ✓ owner</b>`
+    : `Wallet: <b class="t-bad">${esc(short(walletAcct))}</b> is not the owner ${esc(short(o))}`;
+  $("walletConnect").hidden = isOwner;
+  // connect() can stay pending after the wallet has connected the account: the poll noticing it is the answer.
+  if (isOwner && $("wmsg").textContent.startsWith("Waiting for Concordium Wallet")) say($("wmsg"), "Owner account connected.", "ok");
+}
+$("walletConnect").onclick = async () => {
+  const w = await wallet(), o = cur?.owner;
+  if (!w) return paintWallet();
+  say($("wmsg"), "Waiting for Concordium Wallet…");
+  const a = (await w.requestAccounts?.().catch(() => [])) ?? [];
+  // Already connected with another account: connect() asks the wallet to connect the account selected in it.
+  walletAcct = a.includes(o) ? o : (await w.connect?.().catch(() => undefined)) ?? a[0];
+  paintWallet();
+  say($("wmsg"), walletAcct === o ? "" : `Select the owner account <b>${esc(short(o))}</b> in Concordium Wallet, then press <b>Connect owner account</b> again.`, walletAcct === o ? "" : "bad");
+};
+$("walletSwitch").onclick = () => say($("wmsg"), `A web page can't disconnect Concordium Wallet. To switch: open the wallet, select the owner account <b>${esc(short(cur?.owner))}</b>, ` +
+  `then press <b>Connect owner account</b> here — no reload needed. To drop a wrong account for good, remove <b>${esc(location.host)}</b> from that account's connected sites in the wallet.`);
+
 // Ask the wallet to sign + submit an unsigned update from the signer, as the owner account.
 async function walletSend(b) {
   const S = await sdk();
@@ -269,7 +313,8 @@ async function walletSend(b) {
   // A page can't disconnect accounts: which accounts this site sees is managed inside the wallet.
   if (!accounts.includes(b.sender)) throw new Error("Concordium Wallet connected " + (accounts.map(short).join(", ") || "no account") +
     " to this page, not the owner account " + short(b.sender) + ". In the wallet, select the owner account and connect it to " + location.host +
-    " (or remove " + location.host + " from the wallet's connected sites and try again).");
+    " (or remove " + location.host + " from the wallet's connected sites), then press Connect owner account.");
+  walletAcct = b.sender; paintWallet();
   const n = b.parameterHex.length / 2; // raw parameter bytes, passed through unchanged via a ByteArray(n) type schema
   const schema = btoa(String.fromCharCode(0x1e, n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255));
   return w.sendTransaction(b.sender, S.AccountTransactionType.Update, {
@@ -362,7 +407,7 @@ $("mform").addEventListener("submit", async (ev) => {
 async function refresh() {
   try { render(await (await fetch("/status")).json()); } catch { $("msg").textContent = "Tughra daemon unreachable."; }
 }
-refresh(); setInterval(refresh, 1500);
+refresh(); setInterval(refresh, 1500); walletWatch();
 </script>
 </body>
 </html>
