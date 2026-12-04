@@ -1,6 +1,6 @@
 {
   "id": "cosignet-0001",
-  "version": 6,
+  "version": 7,
   "agent": "3k3YJ4GCcNJDdp7qN4Hd9KjkE11djnJXAW25SjRGeFvn7etdBW",
   "asset": "CCD",
   "limits": {
@@ -19,5 +19,5 @@
     "delaySeconds": 20
   },
   "expiresAt": "2026-12-31T23:59:59Z",
-  "issuedAt": "2026-12-02T20:47:52Z"
+  "issuedAt": "2026-12-04T19:47:02Z"
 }
