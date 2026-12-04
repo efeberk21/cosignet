@@ -13,6 +13,7 @@ import { accountBadged, agentSpending, onChainFrozen, onChainMandate, recentTran
 import { grpc, mcp, simulate } from "./registry.ts";
 import { AccountAddress } from "@concordium/web-sdk";
 import { REGISTRY } from "./chain.ts";
+import { dryRun, unsignedUpdate, vaultRef, vaultView, type VaultView } from "./vault-chain.ts";
 
 const PORT = Number(process.env.TUGHRA_PORT ?? 4020);
 const DATA = process.env.TUGHRA_DATA ?? "data";
@@ -207,13 +208,15 @@ setInterval(() => void reconcile().catch(() => {}), 15_000);
 
 // Chain facts for the dashboard, refreshed in the background: the agent's float (= worst-case loss)
 // and whether the chain holds a usable mandate (adopting a new version if the owner re-pinned it).
-const chain = { agentBalance: null as string | null, mandateOnChain: null as boolean | null, frozenOnChain: null as boolean | null };
+const chain = { agentBalance: null as string | null, mandateOnChain: null as boolean | null, frozenOnChain: null as boolean | null, vault: null as (VaultView & { address: string }) | null };
+const VAULT = vaultRef()?.index ? vaultRef() : null; // registry/vault.json, written by `npm run vault init`
 async function refreshChain() {
   try {
     chain.agentBalance = String((await grpc().getAccountInfo(agent.accountAddress)).accountAmount.microCcdAmount);
     await syncMandate();
     chain.frozenOnChain = await onChainFrozen(reg.tokenId);
     chain.mandateOnChain = !mandateProblem;
+    if (VAULT) { const v = await vaultView(VAULT); chain.vault = { ...v, limits: { ...v.limits, period_seconds: Number(v.limits.period_seconds) }, address: `<${VAULT.index},${VAULT.subindex}>` }; }
     await refreshSpent();
   } catch { /* keep last known values */ }
 }
@@ -317,6 +320,17 @@ createServer(async (req, res) => {
       if (b === "refresh") { await refreshChain(); return send(res, 200, status()); }
       const p = JSON.parse(await body(req));
       if (b === "build" && id === "status") return send(res, 200, await unsignedSetMetadata(STATUS_KEY, Buffer.from(p.frozen ? "frozen" : "active")));
+      if (b === "build" && id === "vault") {
+        // Owner's vault actions, signed in the wallet: freeze / unfreeze refills, or deposit CCD.
+        if (!VAULT) return send(res, 400, { error: "no vault (run npm run vault deploy + init)" });
+        const [entry, json, micro] = p.action === "deposit" ? ["deposit", undefined, BigInt(/^\d+$/.test(String(p.microCcd)) ? p.microCcd : 0)]
+          : p.action === "freeze" || p.action === "unfreeze" ? ["setFrozen", p.action === "freeze", 0n] : [null, null, 0n];
+        if (!entry) return send(res, 400, { error: "action must be freeze, unfreeze or deposit" });
+        if (entry === "deposit" && micro <= 0n) return send(res, 400, { error: "deposit amount required" });
+        const d = await dryRun(VAULT, ownerAccount, entry, json, micro);
+        if (!d.ok) return send(res, 400, { error: `the vault would refuse: ${d.error}` });
+        return send(res, 200, { sender: ownerAccount, ...unsignedUpdate(VAULT, entry, json, d.energy, micro) });
+      }
       if (b === "build" && id === "mandate") {
         let m: Mandate;
         try { m = nextMandate(p); } catch (err) { return send(res, 400, { error: (err as Error).message }); }

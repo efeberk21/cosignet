@@ -88,6 +88,11 @@ M=$(curl -s $D/status | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("e
 check "owner tx builder: registry accepts the next mandate version (dry run)" "$(curl -s -X POST $D/chain/build/mandate -d "$M" | field receiveName)" CIS-8004.setMetadata
 check "owner tx builder refuses unreachable tiers" "$(curl -s -X POST $D/chain/build/mandate -d "$(echo "$M" | sed 's/"instantMax":"[0-9]*"/"instantMax":"9000000"/')" | field error)" "instantMax must be <= delayMax"
 check "owner tx builder refuses other web pages" "$(curl -s -X POST $D/chain/build/status -H 'Origin: https://evil.example' -d '{}' | field error)" "foreign origin"
+if [ -f registry/vault.json ]; then
+  VA=$(node --env-file=.env -e 'import("./src/vault-chain.ts").then(async m=>{const r=await m.dryRun(m.vaultRef(),require("./registry/mandate.json").agent,"setFrozen",true);console.log(r.ok?"ok":r.error);process.exit(0)})' 2>/dev/null)
+  check "vault: only the owner can freeze it (agent refused by the contract, dry run)" "$VA" OnlyOwner
+  check "vault: daily refill cap = mandate's daily budget" "$(curl -s -X POST $D/chain/refresh | field vault.limits.per_period)" "$(node -p 'require("./registry/mandate.json").limits.perPeriod')"
+fi
 
 echo "== unsettled payments are reconciled from the chain"
 SELLER_PORT=4044 SELLER_FAULT=after-settle SELLER_CHAIN_AUDIT=false SELLER_TIMEOUT_S=30 node --env-file=.env src/seller.ts > data/smoke/fault-a.log 2>&1 & FA=$!

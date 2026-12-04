@@ -14,7 +14,8 @@
     "mcp": "node src/mcp.ts",
     "pin": "node --env-file=.env src/pin.ts",
     "impostor": "node --env-file=.env src/impostor.ts",
-    "float": "node --env-file=.env src/float.ts"
+    "float": "node --env-file=.env src/float.ts",
+    "vault": "node --env-file=.env src/vault.ts"
   },
   "dependencies": {
     "@concordium/web-sdk": "^12.1.0",

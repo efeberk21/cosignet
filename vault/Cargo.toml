@@ -1,0 +1,23 @@
+[package]
+name = "tughra_vault"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Tughra allowance vault: refills an AI agent's float from the owner's funds, at most one period's budget per period."
+
+[features]
+default = ["bump_alloc"]
+bump_alloc = ["concordium-std/bump_alloc"]
+
+[dependencies]
+concordium-std = { version = "11", default-features = false }
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "s"
+codegen-units = 1
+
+[dev-dependencies]
+concordium-smart-contract-testing = "5"
