@@ -691,6 +691,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
+name = "cosignet_vault"
+version = "0.1.0"
+dependencies = [
+ "concordium-smart-contract-testing",
+ "concordium-std",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2617,14 +2625,6 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
-
-[[package]]
-name = "tughra_vault"
-version = "0.1.0"
-dependencies = [
- "concordium-smart-contract-testing",
- "concordium-std",
-]
 
 [[package]]
 name = "typenum"

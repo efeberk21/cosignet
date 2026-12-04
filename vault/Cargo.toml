@@ -1,9 +1,9 @@
 [package]
-name = "tughra_vault"
+name = "cosignet_vault"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Tughra allowance vault: refills an AI agent's float from the owner's funds, at most one period's budget per period."
+description = "Cosignet allowance vault: refills an AI agent's float from the owner's funds, at most one period's budget per period."
 
 [features]
 default = ["bump_alloc"]

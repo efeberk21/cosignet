@@ -1,4 +1,4 @@
-//! Tughra allowance vault.
+//! Cosignet allowance vault.
 //!
 //! The owner keeps the agent's money here instead of in the agent's account. The vault refills the
 //! agent's account (the "float") up to one period's budget, and never sends it more than that budget
@@ -12,7 +12,7 @@
 use concordium_std::*;
 
 /// Owner-set limits. Periods are epoch-aligned windows of `period_seconds` (86400 = UTC days),
-/// the same rule as the Tughra mandate's `limits.perPeriod` / `periodSeconds`.
+/// the same rule as the Cosignet mandate's `limits.perPeriod` / `periodSeconds`.
 #[derive(Serialize, SchemaType, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Limits {
     pub per_period: Amount,
@@ -71,7 +71,7 @@ impl State {
     }
 }
 
-#[init(contract = "tughra_vault", parameter = "InitParams", payable, event = "Event", error = "Error")]
+#[init(contract = "cosignet_vault", parameter = "InitParams", payable, event = "Event", error = "Error")]
 fn init(ctx: &InitContext, _state_builder: &mut StateBuilder, _amount: Amount) -> InitResult<State> {
     let p: InitParams = ctx.parameter_cursor().get()?;
     ensure!(valid(&p.limits), Error::InvalidLimits.into());
@@ -79,12 +79,12 @@ fn init(ctx: &InitContext, _state_builder: &mut StateBuilder, _amount: Amount) -
 }
 
 /// Anyone can add funds (normally the owner).
-#[receive(contract = "tughra_vault", name = "deposit", payable)]
+#[receive(contract = "cosignet_vault", name = "deposit", payable)]
 fn deposit(_ctx: &ReceiveContext, _host: &Host<State>, _amount: Amount) -> R<()> { Ok(()) }
 
 /// Top the agent's account up to `per_period`, within this period's remaining allowance.
 /// Permissionless: the caller pays the fee, the money only goes to the agent.
-#[receive(contract = "tughra_vault", name = "refill", mutable, enable_logger, error = "Error")]
+#[receive(contract = "cosignet_vault", name = "refill", mutable, enable_logger, error = "Error")]
 fn refill(ctx: &impl HasReceiveContext, host: &mut impl HasHost<State>, logger: &mut impl HasLogger) -> R<Amount> {
     let now = ctx.metadata().slot_time();
     let (agent, limits, frozen, sent) = { let s = host.state(); (s.agent, s.limits, s.frozen, s.sent_now(now)) };
@@ -109,7 +109,7 @@ fn only_owner(ctx: &impl HasReceiveContext, s: &State) -> R<()> {
 }
 
 /// Owner's kill switch for the money: no refills while frozen.
-#[receive(contract = "tughra_vault", name = "setFrozen", parameter = "bool", mutable, enable_logger, error = "Error")]
+#[receive(contract = "cosignet_vault", name = "setFrozen", parameter = "bool", mutable, enable_logger, error = "Error")]
 fn set_frozen(ctx: &impl HasReceiveContext, host: &mut impl HasHost<State>, logger: &mut impl HasLogger) -> R<()> {
     only_owner(ctx, host.state())?;
     let frozen: bool = ctx.parameter_cursor().get()?;
@@ -118,7 +118,7 @@ fn set_frozen(ctx: &impl HasReceiveContext, host: &mut impl HasHost<State>, logg
     Ok(())
 }
 
-#[receive(contract = "tughra_vault", name = "setLimits", parameter = "Limits", mutable, enable_logger, error = "Error")]
+#[receive(contract = "cosignet_vault", name = "setLimits", parameter = "Limits", mutable, enable_logger, error = "Error")]
 fn set_limits(ctx: &impl HasReceiveContext, host: &mut impl HasHost<State>, logger: &mut impl HasLogger) -> R<()> {
     only_owner(ctx, host.state())?;
     let limits: Limits = ctx.parameter_cursor().get()?;
@@ -129,7 +129,7 @@ fn set_limits(ctx: &impl HasReceiveContext, host: &mut impl HasHost<State>, logg
 }
 
 /// Owner takes money back.
-#[receive(contract = "tughra_vault", name = "withdraw", parameter = "Amount", mutable, enable_logger, error = "Error")]
+#[receive(contract = "cosignet_vault", name = "withdraw", parameter = "Amount", mutable, enable_logger, error = "Error")]
 fn withdraw(ctx: &impl HasReceiveContext, host: &mut impl HasHost<State>, logger: &mut impl HasLogger) -> R<()> {
     only_owner(ctx, host.state())?;
     let amount: Amount = ctx.parameter_cursor().get()?;
@@ -150,7 +150,7 @@ pub struct View {
     pub sent_this_period: Amount,
 }
 
-#[receive(contract = "tughra_vault", name = "view", return_value = "View")]
+#[receive(contract = "cosignet_vault", name = "view", return_value = "View")]
 fn view(ctx: &impl HasReceiveContext, host: &impl HasHost<State>) -> ReceiveResult<View> {
     let s = host.state();
     Ok(View { owner: s.owner, agent: s.agent, limits: s.limits, frozen: s.frozen, balance: host.self_balance(), sent_this_period: s.sent_now(ctx.metadata().slot_time()) })

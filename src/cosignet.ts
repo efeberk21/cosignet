@@ -1,6 +1,6 @@
-// Tughra daemon: the only holder of the agent's key. Agents ask it to fetch paid URLs;
+// Cosignet daemon: the only holder of the agent's key. Agents ask it to fetch paid URLs;
 // it pays over x402 only within the owner's mandate.
-// Run: node --env-file=.env src/tughra.ts
+// Run: node --env-file=.env src/cosignet.ts
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -15,13 +15,13 @@ import { AccountAddress } from "@concordium/web-sdk";
 import { REGISTRY } from "./chain.ts";
 import { dryRun, unsignedUpdate, vaultRef, vaultView, type VaultView } from "./vault-chain.ts";
 
-const PORT = Number(process.env.TUGHRA_PORT ?? 4020);
-const DATA = process.env.TUGHRA_DATA ?? "data";
+const PORT = Number(process.env.COSIGNET_PORT ?? 4020);
+const DATA = process.env.COSIGNET_DATA ?? "data";
 const MAX_TIMEOUT_S = 300; // refuse sellers asking for long-lived signed payloads (they could broadcast late)
-const OWNER_TOKEN = process.env.TUGHRA_OWNER_TOKEN ?? randomBytes(16).toString("hex");
+const OWNER_TOKEN = process.env.COSIGNET_OWNER_TOKEN ?? randomBytes(16).toString("hex");
 // /fetch spends money, so it needs its own secret: a web page can POST to 127.0.0.1 (CORS "simple"
 // request), but it can't add a custom header without a preflight we never answer.
-const AGENT_TOKEN = process.env.TUGHRA_AGENT_TOKEN ?? randomBytes(16).toString("hex");
+const AGENT_TOKEN = process.env.COSIGNET_AGENT_TOKEN ?? randomBytes(16).toString("hex");
 
 // releasing = being paid right now; unsettled = signature left our hands but the outcome is unknown,
 // so the seller may still broadcast it until expiry → keep it reserved.
@@ -38,7 +38,7 @@ type State = { frozen: boolean; entries: Entry[] };
 
 mkdirSync(DATA, { recursive: true });
 const agent = loadWallet("AGENT_WALLET_FILE");
-const reg: { tokenId: string; badge: string } = JSON.parse(readFileSync(process.env.TUGHRA_AGENT ?? "registry/agent.json", "utf8"));
+const reg: { tokenId: string; badge: string } = JSON.parse(readFileSync(process.env.COSIGNET_AGENT ?? "registry/agent.json", "utf8"));
 
 // The mandate is read from the chain, never from a local file: the owner edits it on chain (dashboard +
 // Concordium Wallet, or the pin CLI) and the signer adopts each new version.
@@ -250,9 +250,9 @@ function audit(res: ServerResponse, format: string | null) {
   const rows = auditRows();
   if (format === "csv") {
     const csv = [AUDIT_COLS.join(","), ...rows.map((r) => AUDIT_COLS.map((c) => csvCell(r[c])).join(","))].join("\r\n") + "\r\n";
-    return void res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="tughra-audit.csv"' }).end(csv);
+    return void res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="cosignet-audit.csv"' }).end(csv);
   }
-  res.writeHead(200, { "content-type": "application/json", "content-disposition": 'attachment; filename="tughra-audit.json"' })
+  res.writeHead(200, { "content-type": "application/json", "content-disposition": 'attachment; filename="cosignet-audit.json"' })
     .end(JSON.stringify({ agent: agent.address, badge: reg.badge, tokenId: reg.tokenId, mandate: mandate.id, mandateHash: HASH, exportedAt: new Date().toISOString(), entries: rows }, null, 2));
 }
 
@@ -351,9 +351,9 @@ createServer(async (req, res) => {
     send(res, 500, { error: (err as Error).message });
   }
 }).listen(PORT, "127.0.0.1", () => {
-  console.log(`tughra: agent ${agent.address}, mandate ${mandate.id}, http://127.0.0.1:${PORT}`);
-  if (!process.env.TUGHRA_OWNER_TOKEN) console.log(`owner token (this run only): ${OWNER_TOKEN}`);
-  if (!process.env.TUGHRA_AGENT_TOKEN) console.log(`agent token (this run only): ${AGENT_TOKEN}`);
+  console.log(`cosignet: agent ${agent.address}, mandate ${mandate.id}, http://127.0.0.1:${PORT}`);
+  if (!process.env.COSIGNET_OWNER_TOKEN) console.log(`owner token (this run only): ${OWNER_TOKEN}`);
+  if (!process.env.COSIGNET_AGENT_TOKEN) console.log(`agent token (this run only): ${AGENT_TOKEN}`);
 });
 
 function body(req: IncomingMessage): Promise<string> {

@@ -6,13 +6,13 @@ import { ExactConcordiumScheme as Facilitator } from "@x402/concordium/exact/fac
 import { toConcordiumFacilitatorSigner } from "@x402/concordium";
 import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from "@x402/core/http";
 import { EXPLORER_TX, GRPC, NETWORK, loadWallet } from "./chain.ts";
-import { BADGE_HEADER, tughraCheck } from "./guard.ts";
+import { BADGE_HEADER, cosignetCheck } from "./guard.ts";
 
 const PORT = Number(process.env.SELLER_PORT ?? 4021);
 const seller = loadWallet(process.env.SELLER_PAYEE_ENV ?? "SELLER_WALLET_FILE"); // only its address is used
 const sponsor = loadWallet("SPONSOR_WALLET_FILE");
 const facilitator = new Facilitator({ signer: toConcordiumFacilitatorSigner(sponsor.address, sponsor.signer, { ...GRPC, network: NETWORK }) });
-const REQUIRE_MANDATE = process.env.SELLER_REQUIRE_MANDATE !== "false"; // accept only badged agents with a valid Tughra mandate
+const REQUIRE_MANDATE = process.env.SELLER_REQUIRE_MANDATE !== "false"; // accept only badged agents with a valid Cosignet mandate
 const CHAIN_AUDIT = process.env.SELLER_CHAIN_AUDIT !== "false"; // re-check the agent's budgets against its on-chain spending
 const FAULT = process.env.SELLER_FAULT; // tests only: "before-settle" | "after-settle"
 
@@ -50,7 +50,7 @@ createServer(async (req, res) => {
     if (!v.isValid) return send(res, 402, { error: "invalid payment", reason: v.invalidReason });
     if (REQUIRE_MANDATE) {
       const badge = req.headers[BADGE_HEADER];
-      const verdict = await tughraCheck(typeof badge === "string" ? badge : undefined, v.payer, requirements, { audit: CHAIN_AUDIT });
+      const verdict = await cosignetCheck(typeof badge === "string" ? badge : undefined, v.payer, requirements, { audit: CHAIN_AUDIT });
       if (!verdict.ok) {
         console.log(`refused ${url.pathname} from ${v.payer}: ${verdict.reason}`);
         return send(res, 403, { error: "refused", reason: verdict.reason }); // nothing settled, nothing broadcast

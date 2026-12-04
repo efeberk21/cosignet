@@ -1,4 +1,4 @@
-// Example + live check: tughra-guard inside @x402/core's official x402ResourceServer.
+// Example + live check: cosignet-guard inside @x402/core's official x402ResourceServer.
 // Builds a real payment from our agent and one from an impostor claiming the agent's badge, then asks
 // the resource server to verify both. Nothing is settled, so nothing is spent.
 // Run: node --env-file=.env src/guard-example.ts
@@ -9,7 +9,7 @@ import { ExactConcordiumScheme as ClientScheme } from "@x402/concordium/exact/cl
 import { ExactConcordiumScheme as FacilitatorScheme } from "@x402/concordium/exact/facilitator";
 import { toConcordiumFacilitatorSigner } from "@x402/concordium";
 import { GRPC, GRPC_URL, NETWORK, loadWallet } from "./chain.ts";
-import { BADGE_HEADER, tughraGuard } from "./guard.ts";
+import { BADGE_HEADER, cosignetGuard } from "./guard.ts";
 
 const seller = loadWallet("SELLER_WALLET_FILE"), sponsor = loadWallet("SPONSOR_WALLET_FILE");
 const agent = loadWallet("AGENT_WALLET_FILE"), impostor = loadWallet("OTHER_WALLET_FILE");
@@ -25,7 +25,7 @@ const facilitatorClient = {
 
 // ── the integration a seller writes ────────────────────────────────────────────
 const server = new x402ResourceServer(facilitatorClient as any).register(NETWORK, new ServerScheme());
-server.onAfterVerify(tughraGuard({ audit: false })); // ← the one line
+server.onAfterVerify(cosignetGuard({ audit: false })); // ← the one line
 await server.initialize();
 // ───────────────────────────────────────────────────────────────────────────────
 

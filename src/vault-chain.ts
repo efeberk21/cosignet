@@ -1,4 +1,4 @@
-// The Tughra allowance vault on chain (vault/: Rust contract `tughra_vault`). Shared by the owner CLI
+// The Cosignet allowance vault on chain (vault/: Rust contract `cosignet_vault`). Shared by the owner CLI
 // (src/vault.ts), the signer (dashboard data + unsigned owner transactions) and float.ts (refill).
 import { existsSync, readFileSync } from "node:fs";
 import {
@@ -10,7 +10,7 @@ import { grpc } from "./registry.ts";
 
 export const VAULT_FILE = "registry/vault.json";
 export const MODULE_FILE = "vault/dist/module.wasm.v1";
-export const NAME = ContractName.fromString("tughra_vault");
+export const NAME = ContractName.fromString("cosignet_vault");
 export const schema = () => Buffer.from(readFileSync("vault/dist/schema.b64", "utf8").trim(), "base64");
 
 export type VaultRef = { moduleRef: string; index: string; subindex: string };
@@ -46,7 +46,7 @@ export async function dryRun(v: VaultRef, invoker: string, entry: string, json?:
 
 // The unsigned update, in the shape the dashboard's wallet code and `submit` both use.
 export function unsignedUpdate(v: VaultRef, entry: string, json: unknown, energy: number, microCcd = 0n) {
-  return { contract: { index: Number(v.index), subindex: Number(v.subindex) }, receiveName: `tughra_vault.${entry}`, parameterHex: Parameter.toHexString(param(entry, json)), energy, amount: String(microCcd) };
+  return { contract: { index: Number(v.index), subindex: Number(v.subindex) }, receiveName: `cosignet_vault.${entry}`, parameterHex: Parameter.toHexString(param(entry, json)), energy, amount: String(microCcd) };
 }
 
 // Dry-run, sign as `w`, submit, wait for finalization.

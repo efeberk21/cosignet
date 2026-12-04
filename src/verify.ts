@@ -1,7 +1,7 @@
 // What anyone can check about a paying agent from the chain alone: badge, agent wallet, the on-chain
-// Tughra mandate, the owner's on-chain kill switch, and the agent's actual spending history.
+// Cosignet mandate, the owner's on-chain kill switch, and the agent's actual spending history.
 // Registry reads go through Concordium's hosted Agent Registry MCP; history through the wallet-proxy.
-// Used by sellers before settling (verifyPayer) and by the Tughra signer before signing.
+// Used by sellers before settling (verifyPayer) and by the Cosignet signer before signing.
 import { mcp } from "./registry.ts";
 import { MANDATE_KEY, STATUS_KEY, decodeOnChain, mandateHash } from "./mandate.ts";
 import { periodStart, type Mandate } from "./policy.ts";
@@ -31,8 +31,8 @@ export async function onChainMandate(tokenId: string): Promise<Mandate | null> {
   return md?.value_hex ? decodeOnChain(Buffer.from(md.value_hex, "hex")) : null;
 }
 
-// The owner's kill switch: metadata tughra.status = "frozen" stops every verifying seller,
-// even if the Tughra signer itself is compromised.
+// The owner's kill switch: metadata cosignet.status = "frozen" stops every verifying seller,
+// even if the Cosignet signer itself is compromised.
 export async function onChainFrozen(tokenId: string): Promise<boolean> {
   const md = await mcp("get_metadata", { token_id: tokenId, key: STATUS_KEY });
   return md?.value_text === "frozen";

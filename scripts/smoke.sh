@@ -3,11 +3,11 @@
 # Spends ~6.5 test CCD from the agent float (+ sponsor fees). Run from the repo root: bash scripts/smoke.sh
 set -u
 cd "$(dirname "$0")/.."
-export TUGHRA_PORT=4040 TUGHRA_DATA=data/smoke SELLER_PORT=4041
+export COSIGNET_PORT=4040 COSIGNET_DATA=data/smoke SELLER_PORT=4041
 rm -rf data/smoke && mkdir -p data/smoke
-TOK=$(grep '^TUGHRA_OWNER_TOKEN=' .env | cut -d= -f2)
-AT=$(grep '^TUGHRA_AGENT_TOKEN=' .env | cut -d= -f2)
-D=http://127.0.0.1:$TUGHRA_PORT S=http://localhost:$SELLER_PORT
+TOK=$(grep '^COSIGNET_OWNER_TOKEN=' .env | cut -d= -f2)
+AT=$(grep '^COSIGNET_AGENT_TOKEN=' .env | cut -d= -f2)
+D=http://127.0.0.1:$COSIGNET_PORT S=http://localhost:$SELLER_PORT
 pass=0 fail=0
 check() { if [ "$2" = "$3" ]; then echo "  ✔ $1"; pass=$((pass+1)); else echo "  ✖ $1 — expected '$3', got '$2'"; fail=$((fail+1)); fi; }
 field() { node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);console.log(process.argv[1].split(".").reduce((o,k)=>o?.[k],j)??"")}catch{console.log("BAD_JSON")}})' "$1"; }
@@ -20,7 +20,7 @@ echo "== unit tests"; npm test 2>&1 | grep -q "ℹ fail 0" && check "policy + ma
 # (it would otherwise refuse once real on-chain spending today exceeds the daily cap).
 SELLER_CHAIN_AUDIT=false node --env-file=.env src/seller.ts > data/smoke/seller.log 2>&1 & SP=$!
 SELLER_PORT=4043 SELLER_PAYEE_ENV=OTHER_WALLET_FILE node --env-file=.env src/seller.ts > data/smoke/other.log 2>&1 & OP=$!
-node --env-file=.env src/tughra.ts > data/smoke/tughra.log 2>&1 & TP=$!
+node --env-file=.env src/cosignet.ts > data/smoke/cosignet.log 2>&1 & TP=$!
 trap 'kill $SP $OP $TP 2>/dev/null' EXIT
 for i in $(seq 1 30); do curl -s $D/status >/dev/null && curl -s $S/ >/dev/null && curl -s http://localhost:4043/ >/dev/null && break; sleep 1; done
 
@@ -107,21 +107,21 @@ check "…then found on chain → paid" "$(st $UA)" paid
 check "seller crashed before broadcast → budget released after expiry" "$(st $UB)" failed
 kill $FA $FB 2>/dev/null
 
-echo "== tughra-guard inside the official @x402/core resource server"
+echo "== cosignet-guard inside the official @x402/core resource server"
 G=$(node --env-file=.env src/guard-example.ts 2>/dev/null | tr '\n' ' ')
-check "agent accepted, impostor refused (no settlement)" "$G" "agent: accepted impostor: refused (tughra:payer_is_not_agent_wallet) "
+check "agent accepted, impostor refused (no settlement)" "$G" "agent: accepted impostor: refused (cosignet:payer_is_not_agent_wallet) "
 
 echo "== MCP + dashboard"
-MCP=$(TUGHRA_URL=$D node -e '
+MCP=$(COSIGNET_URL=$D node -e '
 import("@modelcontextprotocol/sdk/client/index.js").then(async ({ Client }) => {
   const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
   const c = new Client({ name: "smoke", version: "0" });
   await c.connect(new StdioClientTransport({ command: "node", args: ["src/mcp.ts"], env: { ...process.env } }));
   const tools = (await c.listTools()).tools.map(t => t.name).sort().join(",");
-  const r = await c.callTool({ name: "tughra_status", arguments: {} });
+  const r = await c.callTool({ name: "cosignet_status", arguments: {} });
   console.log(tools, JSON.parse(r.content[0].text).mandate); await c.close(); process.exit(0);
 });' 2>/dev/null)
-check "MCP exposes only fetch + status" "$MCP" "tughra_fetch,tughra_status tughra-0001"
+check "MCP exposes only fetch + status" "$MCP" "cosignet_fetch,cosignet_status cosignet-0001"
 check "dashboard served" "$(curl -s $D/ | grep -o 'Owner console' | head -1)" "Owner console"
 check "audit export (CSV)" "$(curl -s "$D/audit?format=csv" | head -1 | cut -d, -f1-6)" "id,time,url,payee,amountMicroCcd,decision"
 check "dashboard shows on-chain match" "$(sleep 2; curl -s $D/status | field mandateOnChain)" true

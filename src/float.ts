@@ -1,5 +1,5 @@
 // Keep the agent's float at one period's budget: the worst-case loss if the signer were compromised.
-// Above the target: sweep the excess back to the owner (signed by the agent key, which Tughra holds).
+// Above the target: sweep the excess back to the owner (signed by the agent key, which Cosignet holds).
 // Below it: if the owner has a vault (registry/vault.json), refill from the vault — the contract caps it at one
 // period's budget per period, and the keeper (sponsor account) pays the fee, so no owner key is needed.
 // Without a vault: top up from the owner (signed by the owner key) — only with --top-up.

@@ -1,5 +1,5 @@
 {
-  "name": "tughra",
+  "name": "cosignet",
   "private": true,
   "description": "Your agent's seal of authority — with limits you set. Bounded, verifiable spending mandates for AI agents on Concordium.",
   "license": "MIT",
@@ -10,7 +10,7 @@
   "scripts": {
     "test": "node --test src/*.test.ts",
     "seller": "node --env-file=.env src/seller.ts",
-    "tughra": "node --env-file=.env src/tughra.ts",
+    "cosignet": "node --env-file=.env src/cosignet.ts",
     "mcp": "node src/mcp.ts",
     "pin": "node --env-file=.env src/pin.ts",
     "impostor": "node --env-file=.env src/impostor.ts",

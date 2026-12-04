@@ -1,7 +1,7 @@
 {
-  "name": "Tughra demo seller",
-  "description": "A paid-report service that sells over x402 in CCD and only accepts payment from badged agents whose on-chain Tughra mandate allows the purchase.",
-  "url": "https://raw.githubusercontent.com/efeberk21/tughra/main/registry/seller-card.json",
+  "name": "Cosignet demo seller",
+  "description": "A paid-report service that sells over x402 in CCD and only accepts payment from badged agents whose on-chain Cosignet mandate allows the purchase.",
+  "url": "https://raw.githubusercontent.com/efeberk21/cosignet/main/registry/seller-card.json",
   "version": "1.0.0",
   "defaultInputModes": [
     "text/markdown",
@@ -55,10 +55,10 @@
     ]
   },
   "provider": {
-    "organization": "Tughra",
-    "url": "https://github.com/efeberk21/tughra"
+    "organization": "Cosignet",
+    "url": "https://github.com/efeberk21/cosignet"
   },
-  "documentationUrl": "https://github.com/efeberk21/tughra",
+  "documentationUrl": "https://github.com/efeberk21/cosignet",
   "registrations": [
     {
       "agentId": 1665,

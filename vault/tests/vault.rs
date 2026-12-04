@@ -1,6 +1,6 @@
 //! Runs the compiled vault (dist/module.wasm.v1, from `cargo concordium build`) on a simulated chain.
 use concordium_smart_contract_testing::*;
-use tughra_vault::{Error, InitParams, Limits, View};
+use cosignet_vault::{Error, InitParams, Limits, View};
 
 const OWNER: AccountAddress = AccountAddress([1; 32]);
 const AGENT: AccountAddress = AccountAddress([2; 32]);
@@ -23,7 +23,7 @@ fn setup(agent_ccd: u64, deposit_ccd: u64) -> (Chain, ContractAddress) {
         .contract_init(Signer::with_one_key(), OWNER, ENERGY, InitContractPayload {
             amount: ccd(deposit_ccd),
             mod_ref: dep.module_reference,
-            init_name: OwnedContractName::new_unchecked("init_tughra_vault".into()),
+            init_name: OwnedContractName::new_unchecked("init_cosignet_vault".into()),
             param: OwnedParameter::from_serial(&params).unwrap(),
         })
         .expect("init");
@@ -34,7 +34,7 @@ fn call(chain: &mut Chain, who: AccountAddress, c: ContractAddress, name: &str, 
     chain.contract_update(Signer::with_one_key(), who, Address::Account(who), ENERGY, UpdateContractPayload {
         amount: Amount::zero(),
         address: c,
-        receive_name: OwnedReceiveName::new_unchecked(format!("tughra_vault.{name}")),
+        receive_name: OwnedReceiveName::new_unchecked(format!("cosignet_vault.{name}")),
         message: param,
     })
 }
@@ -49,7 +49,7 @@ fn refill(chain: &mut Chain, who: AccountAddress, c: ContractAddress) -> Result<
 fn view(chain: &Chain, c: ContractAddress) -> View {
     let r = chain
         .contract_invoke(OWNER, Address::Account(OWNER), ENERGY, UpdateContractPayload {
-            amount: Amount::zero(), address: c, receive_name: OwnedReceiveName::new_unchecked("tughra_vault.view".into()), message: OwnedParameter::empty(),
+            amount: Amount::zero(), address: c, receive_name: OwnedReceiveName::new_unchecked("cosignet_vault.view".into()), message: OwnedParameter::empty(),
         })
         .expect("view");
     from_bytes(&r.return_value).unwrap()

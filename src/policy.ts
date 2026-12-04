@@ -1,4 +1,4 @@
-// Tughra policy engine: decides what happens to one payment request under a mandate.
+// Cosignet policy engine: decides what happens to one payment request under a mandate.
 // Pure function, no I/O. Amounts are microCCD as bigint.
 
 export type Mandate = {

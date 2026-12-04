@@ -1,4 +1,4 @@
-// Owner CLI for the Tughra allowance vault (vault/, testnet).
+// Owner CLI for the Cosignet allowance vault (vault/, testnet).
 //   npm run vault deploy             deploy vault/dist/module.wasm.v1 (build it first: see vault/README)
 //   npm run vault init [ccd]         create the vault for our agent, limits from registry/mandate.json, optional first deposit
 //   npm run vault deposit <ccd>      add funds (owner)

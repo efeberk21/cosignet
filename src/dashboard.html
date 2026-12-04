@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tughra · Owner console</title>
+<title>Cosignet · Owner console</title>
 <style>
   :root {
     --ink: #0f1218; --panel: #161a22; --line: #262c38; --text: #e8e4da; --muted: #9a958a;
@@ -89,14 +89,14 @@
 <main>
   <header>
     <svg class="seal" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="#c9a24a" stroke-width="1.5"/><path d="M14 31c6-1 10-6 10-15m0 0c0 9 4 14 10 15M17 21c4 0 7-2 7-5m0 0c0 3 3 5 7 5M12 34h24" fill="none" stroke="#c9a24a" stroke-width="1.8" stroke-linecap="round"/></svg>
-    <h1>Tughra<small>Owner console · agent <span id="agent" style="font-family:var(--mono)">…</span></small></h1>
+    <h1>Cosignet<small>Owner console · agent <span id="agent" style="font-family:var(--mono)">…</span></small></h1>
     <div class="chips">
       <a class="chip gold" id="badge" target="_blank" rel="noopener"><span class="dot" id="badgeDot"></span><span>Verified by Concordium</span></a>
       <span class="chip" id="pin"><span class="dot" id="pinDot"></span><span id="pinText">Checking on-chain mandate…</span></span>
     </div>
   </header>
   <div class="frozen-banner" role="alert"><b>Spending is frozen.</b> The agent can't pay anyone until you unfreeze.</div>
-  <div class="frozen-banner" id="chainFrozen" role="alert" style="display:none"><b>Frozen on chain.</b> Your kill switch (<code>tughra.status</code> on the registry) is set: every verifying seller refuses this agent, even if this signer were compromised. Lift it with <b>Lift on-chain kill switch</b> below (signed in Concordium Wallet).</div>
+  <div class="frozen-banner" id="chainFrozen" role="alert" style="display:none"><b>Frozen on chain.</b> Your kill switch (<code>cosignet.status</code> on the registry) is set: every verifying seller refuses this agent, even if this signer were compromised. Lift it with <b>Lift on-chain kill switch</b> below (signed in Concordium Wallet).</div>
 
   <div class="stats">
     <div class="stat"><label>Left today</label><b id="period">…</b><span id="periodOf"></span><div class="bar"><i id="periodBar"></i></div></div>
@@ -153,15 +153,15 @@
       <div class="row" style="margin-top:14px"><button value="cancel" formnovalidate>Cancel</button><button class="primary" id="sign" value="sign">Sign with Concordium Wallet</button></div>
     </form>
   </dialog>
-  <footer>Concordium proves who the agent is. Tughra enforces what it may spend, and publishes the limits on chain.</footer>
+  <footer>Concordium proves who the agent is. Cosignet enforces what it may spend, and publishes the limits on chain.</footer>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
 const ccd = (m) => (Number(m) / 1e6).toLocaleString("en", { maximumFractionDigits: 6 }) + " CCD";
 const short = (a) => a ? a.slice(0, 6) + "…" + a.slice(-4) : "";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-$("token").value = sessionStorage.getItem("tughraToken") ?? "";
-$("token").addEventListener("input", (e) => sessionStorage.setItem("tughraToken", e.target.value));
+$("token").value = sessionStorage.getItem("cosignetToken") ?? "";
+$("token").addEventListener("input", (e) => sessionStorage.setItem("cosignetToken", e.target.value));
 
 async function owner(path) {
   $("msg").textContent = "";
@@ -405,7 +405,7 @@ $("mform").addEventListener("submit", async (ev) => {
 });
 
 async function refresh() {
-  try { render(await (await fetch("/status")).json()); } catch { $("msg").textContent = "Tughra daemon unreachable."; }
+  try { render(await (await fetch("/status")).json()); } catch { $("msg").textContent = "Cosignet daemon unreachable."; }
 }
 refresh(); setInterval(refresh, 1500); walletWatch();
 </script>

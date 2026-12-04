@@ -1,4 +1,4 @@
-// Owner CLI: put the agent and its Tughra mandate on the CIS-8004 Agent Registry (testnet).
+// Owner CLI: put the agent and its Cosignet mandate on the CIS-8004 Agent Registry (testnet).
 // Signs with the OWNER key (and the agent key once, to prove the agent wallet).
 //   node --env-file=.env src/pin.ts register   mint the agent NFT with the mandate as metadata
 //   node --env-file=.env src/pin.ts wallet     bind the agent account as the agent wallet
@@ -20,7 +20,7 @@ import { validateMandate, type Mandate } from "./policy.ts";
 const SELLER = process.env.PIN_ROLE === "seller";
 const NAME = SELLER ? "seller" : "agent";
 const AGENT_FILE = `registry/${NAME}.json`, CARD_FILE = `registry/${NAME}-card.json`, MANDATE_FILE = "registry/mandate.json";
-const CARD_URI = `https://raw.githubusercontent.com/efeberk21/tughra/main/${CARD_FILE}`;
+const CARD_URI = `https://raw.githubusercontent.com/efeberk21/cosignet/main/${CARD_FILE}`;
 const REG = `${NETWORK}:${REGISTRY.index}.${REGISTRY.subindex}`;
 
 const owner = loadWallet(SELLER ? "SELLER_WALLET_FILE" : "OWNER_WALLET_FILE");
@@ -62,24 +62,24 @@ if (cmd === "register") {
   const token_id = tokenId();
   const built = await mcp("build_agent_card", {
     ...(SELLER ? {
-      name: "Tughra demo seller",
-      description: "A paid-report service that sells over x402 in CCD and only accepts payment from badged agents whose on-chain Tughra mandate allows the purchase.",
+      name: "Cosignet demo seller",
+      description: "A paid-report service that sells over x402 in CCD and only accepts payment from badged agents whose on-chain Cosignet mandate allows the purchase.",
       skills: [{ id: "paid-reports", name: "Paid reports", description: "Weather, market and research reports priced in CCD over x402.", tags: ["x402", "reports"] }],
     } : {
-      name: "Tughra demo agent",
-      description: "An AI agent whose spending is bounded by an owner-written Tughra mandate. It pays x402 CCD only within the limits stored on chain under metadata key tughra.mandate.v1.",
-      skills: [{ id: "paid-fetch", name: "Paid fetch", description: "Buys reports and API calls over x402 within its Tughra mandate.", tags: ["x402", "payments"] }],
+      name: "Cosignet demo agent",
+      description: "An AI agent whose spending is bounded by an owner-written Cosignet mandate. It pays x402 CCD only within the limits stored on chain under metadata key cosignet.mandate.v1.",
+      skills: [{ id: "paid-fetch", name: "Paid fetch", description: "Buys reports and API calls over x402 within its Cosignet mandate.", tags: ["x402", "payments"] }],
     }),
     agent_uri: CARD_URI, owner_account: owner.address, agent_wallet: agent.address, token_id,
-    provider: { organization: "Tughra", url: "https://github.com/efeberk21/tughra" },
-    documentation_url: "https://github.com/efeberk21/tughra",
+    provider: { organization: "Cosignet", url: "https://github.com/efeberk21/cosignet" },
+    documentation_url: "https://github.com/efeberk21/cosignet",
   });
   const card = JSON.parse(built.agent_card_json);
   card.x402Support = true;
   // Points at the on-chain key, not at a hash, so editing the mandate never forces a card re-pin.
   if (!SELLER) card.capabilities.extensions.push({
-    uri: "https://github.com/efeberk21/tughra/blob/main/spec/mandate-extension-v1.md",
-    description: "Tughra spending mandate: this agent only pays within the limits stored on chain under the CIS-8004 metadata key below.",
+    uri: "https://github.com/efeberk21/cosignet/blob/main/spec/mandate-extension-v1.md",
+    description: "Cosignet spending mandate: this agent only pays within the limits stored on chain under the CIS-8004 metadata key below.",
     required: false,
     params: { metadataKey: MANDATE_KEY, statusKey: STATUS_KEY, encoding: "z1: + base64(deflateRaw(canonical JSON)); identity = sha256(canonical JSON); amounts in microCCD", registry: REG, tokenId: Number(token_id) },
   });

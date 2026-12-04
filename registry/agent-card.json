@@ -1,7 +1,7 @@
 {
-  "name": "Tughra demo agent",
-  "description": "An AI agent whose spending is bounded by an owner-written Tughra mandate. It pays x402 CCD only within the limits stored on chain under metadata key tughra.mandate.v1.",
-  "url": "https://raw.githubusercontent.com/efeberk21/tughra/main/registry/agent-card.json",
+  "name": "Cosignet demo agent",
+  "description": "An AI agent whose spending is bounded by an owner-written Cosignet mandate. It pays x402 CCD only within the limits stored on chain under metadata key cosignet.mandate.v1.",
+  "url": "https://raw.githubusercontent.com/efeberk21/cosignet/main/registry/agent-card.json",
   "version": "1.0.0",
   "defaultInputModes": [
     "text/markdown",
@@ -18,7 +18,7 @@
     {
       "id": "paid-fetch",
       "name": "Paid fetch",
-      "description": "Buys reports and API calls over x402 within its Tughra mandate.",
+      "description": "Buys reports and API calls over x402 within its Cosignet mandate.",
       "tags": [
         "x402",
         "payments"
@@ -53,12 +53,12 @@
         }
       },
       {
-        "uri": "https://github.com/efeberk21/tughra/blob/main/spec/mandate-extension-v1.md",
-        "description": "Tughra spending mandate: this agent only pays within the limits stored on chain under the CIS-8004 metadata key below.",
+        "uri": "https://github.com/efeberk21/cosignet/blob/main/spec/mandate-extension-v1.md",
+        "description": "Cosignet spending mandate: this agent only pays within the limits stored on chain under the CIS-8004 metadata key below.",
         "required": false,
         "params": {
-          "metadataKey": "tughra.mandate.v1",
-          "statusKey": "tughra.status",
+          "metadataKey": "cosignet.mandate.v1",
+          "statusKey": "cosignet.status",
           "encoding": "z1: + base64(deflateRaw(canonical JSON)); identity = sha256(canonical JSON); amounts in microCCD",
           "registry": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0",
           "tokenId": 1663
@@ -67,10 +67,10 @@
     ]
   },
   "provider": {
-    "organization": "Tughra",
-    "url": "https://github.com/efeberk21/tughra"
+    "organization": "Cosignet",
+    "url": "https://github.com/efeberk21/cosignet"
   },
-  "documentationUrl": "https://github.com/efeberk21/tughra",
+  "documentationUrl": "https://github.com/efeberk21/cosignet",
   "registrations": [
     {
       "agentId": 1663,

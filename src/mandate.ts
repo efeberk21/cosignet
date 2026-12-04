@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import type { Mandate } from "./policy.ts";
 
-export const MANDATE_KEY = "tughra.mandate.v1";
-export const STATUS_KEY = "tughra.status"; // "frozen" = owner's on-chain kill switch; anything else = active
+export const MANDATE_KEY = "cosignet.mandate.v1";
+export const STATUS_KEY = "cosignet.status"; // "frozen" = owner's on-chain kill switch; anything else = active
 
 // RFC 8785-style canonical JSON for our value types (strings, safe integers, booleans, arrays, objects):
 // sorted keys, no whitespace.
