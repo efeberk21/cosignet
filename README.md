@@ -4,7 +4,7 @@
 
 **Demo video** (coming) · [**First sponsored payment on CCDExplorer**](https://ccdexplorer.io/testnet/transactions/b1c219c7a3aa7373cbe104eea5caeb2ffeebded0b7e35a1d446eb7e6f86060fa) · [**Mandate spec**](spec/mandate-extension-v1.md) · [**Agent badge check**](https://agent-registry-mcp.concordium.com/v1/check-badge/JyP9WHRqdgpnQ3Ut26w9b?network=testnet)
 
-A *tughra* was the Ottoman sultan's calligraphic seal: it made a decree valid and hard to forge. Tughra puts that seal on an AI agent's spending authority.
+A *tughra* is a historic calligraphic seal that made a decree valid and hard to forge. Tughra puts that seal on an AI agent's spending authority.
 
 **Concordium proves *who* your agent is. Tughra enforces *what it may spend* — and publishes the limits on chain, so every seller can check them.**
 
