@@ -18,14 +18,14 @@ An agent that can pay is useful. An agent holding its own wallet key has no spen
 
 ## What Tughra does
 
-- **The owner writes a mandate**: per-payment limit, daily and total budgets, which sellers may be paid (a list, or *any seller with a Verified by Concordium badge*), expiry, and approval tiers — *instant*, *delayed and cancellable*, *needs my OK*.
-- **The mandate lives on chain**, as metadata on the agent's NFT in the Concordium **Agent Registry (CIS-8004)**. Only the owner's account can write it; anyone can read it ([spec](spec/mandate-extension-v1.md)).
+- **The owner writes a mandate** in the dashboard and signs it with **Concordium Wallet** (browser extension): per-payment limit, daily and total budgets, which sellers may be paid (a list, or *any seller with a Verified by Concordium badge*), expiry, and approval tiers — *instant*, *delayed and cancellable*, *needs my OK*.
+- **The mandate lives on chain**, as metadata on the agent's NFT in the Concordium **Agent Registry (CIS-8004)**. Only the owner's account can write it; anyone can read it ([spec](spec/mandate-extension-v1.md)). The signer reads it from the chain and follows each new version; it never holds the owner key.
 - **Tughra holds the agent's key** and signs an **x402 CCD payment** only when the mandate allows it. The agent is never given the key; it asks Tughra over **MCP** (Claude Desktop or any MCP client) or HTTP, with its own agent token.
 - **Sellers verify before they settle**, using public chain data: the agent's **Verified by Concordium badge**, that the payer *is* that agent's registered wallet, the on-chain mandate, the owner's on-chain kill switch, and the agent's **real on-chain spending** against the budgets. Payments that fail these checks are never broadcast. The seller's reason to check: it only takes money that an accountable owner authorised, never from a hijacked or frozen agent, and it gets a reason code for every refusal.
-- **The owner stays in control**: approve or cancel queued payments and freeze from the local dashboard; freeze **on chain** with `npm run pin freeze`, which stops every verifying seller even if the signer were compromised.
+- **The owner stays in control**: approve or cancel queued payments and freeze from the local dashboard, and export the **audit log** (every request, decision, reason code, mandate hash and CCDExplorer link, as CSV or JSON); pull the **on-chain kill switch** from the dashboard (signed in Concordium Wallet, or `npm run pin freeze`), which stops every verifying seller even if the signer were compromised.
 - **The worst case is the agent's float**: the agent account holds one period's budget (`npm run float` keeps it there), so a stolen key can lose at most that.
 
-**Not in this submission:** mainnet or real funds; stablecoin (PLT) mandates; owner signing from the browser wallet (owner actions use a CLI); guarantees at sellers that don't run the check; protection against an agent with full shell access to the owner's machine beyond the float.
+**Not in this submission:** mainnet or real funds; stablecoin (PLT) mandates; approving queued payments from the wallet (approve/cancel use a local owner token); guarantees at sellers that don't run the check; protection against an agent with full shell access to the owner's machine beyond the float.
 
 ```mermaid
 sequenceDiagram
@@ -60,7 +60,7 @@ sequenceDiagram
 | Concern | Enforced by | Trust needed |
 |---|---|---|
 | Agent identity, owner, agent wallet | **Chain** (CIS-8004 registry + Verified by Concordium badge) | none |
-| Mandate contents | **Chain** — owner-only `setMetadata`; the signer refuses to sign if its copy differs | none |
+| Mandate contents | **Chain** — owner-only `setMetadata`, signed in the owner's wallet; the signer reads it from chain and won't sign a payment decided under a superseded version | none |
 | Kill switch (`tughra.status = frozen`) | **Chain**, checked by the signer and by every verifying seller | none, at sellers that verify |
 | Per-payment limit, payee rule, expiry | **Seller** (from chain) and **signer** | none, at sellers that verify |
 | Daily and total budgets | **Seller** audits on-chain spending; **signer** uses the larger of its ledger and the chain, plus pending reservations | none, at sellers that verify |
@@ -88,6 +88,7 @@ Reads go through Concordium's hosted Agent Registry MCP and wallet-proxy; a sell
 | **x402 payments (`@x402/concordium`)** | `exact` scheme, native CCD, **sponsored transactions** (protocol v10): the agent signs only its transfer, the seller's sponsor pays the fee | [`src/tughra.ts`](src/tughra.ts), [`src/seller.ts`](src/seller.ts) |
 | **Hosted Agent Registry MCP** | Every registry read and transaction builder (`agent_of`, `get_metadata`, `check_badge`, `build_register`, `build_set_metadata`, …) | [`src/registry.ts`](src/registry.ts) |
 | **MCP** | Tughra's own MCP server lets any agent buy within its mandate (`tughra_fetch`, `tughra_status`); owner actions are deliberately not exposed | [`src/mcp.ts`](src/mcp.ts) |
+| **Concordium Wallet for Web** (browser wallet API) | The owner signs mandate edits and the kill switch in the dashboard; the signer only prepares the unsigned registry update and dry-runs it | [`src/dashboard.html`](src/dashboard.html) |
 | **Wallet-proxy** (account history) | Sellers audit an agent's real spending; the signer counts it in its budget and reconciles payments a seller never confirmed | [`src/verify.ts`](src/verify.ts) |
 
 ## Live on testnet
@@ -97,9 +98,9 @@ Reads go through Concordium's hosted Agent Registry MCP and wallet-proxy; a sell
 | Agent | token **1663**, badge [`JyP9WHRqdgpnQ3Ut26w9b`](https://agent-registry-mcp.concordium.com/v1/check-badge/JyP9WHRqdgpnQ3Ut26w9b?network=testnet) (valid) |
 | Seller | token **1665**, badge [`JyP9WKcoVjpe4HxYLGfh9`](https://agent-registry-mcp.concordium.com/v1/check-badge/JyP9WKcoVjpe4HxYLGfh9?network=testnet) (valid) |
 | Registry | CIS-8004 `<12802,0>` (contract index, subindex) |
-| Mandate | [`registry/mandate.json`](registry/mandate.json) — v3, pinned on chain |
+| Mandate | [`registry/mandate.json`](registry/mandate.json) — v4, signed in Concordium Wallet from the dashboard |
 
-Transactions (CCDExplorer): first sponsored x402 payment [`b1c219c7…`](https://ccdexplorer.io/testnet/transactions/b1c219c7a3aa7373cbe104eea5caeb2ffeebded0b7e35a1d446eb7e6f86060fa) · agent registered [`69731f30…`](https://ccdexplorer.io/testnet/transactions/69731f3090efb4ecd448c179cdfea611bf085e8873b30b344d99b8a7dd4b383b) · agent wallet bound [`96564f7e…`](https://ccdexplorer.io/testnet/transactions/96564f7ea002c2b5c19a7024bbf0ea2101fa00608ea638e5c29069d175ed108e) · Agent Card pinned [`0f196513…`](https://ccdexplorer.io/testnet/transactions/0f19651363dc811dde0e847220ade1871a0cdd2b07b501bf223e5d9c0220a5e6) · mandate v3 pinned [`447aec80…`](https://ccdexplorer.io/testnet/transactions/447aec80daa7168a4817a91bef5b5bf5dd27f122dbf7a3697ec7a72125117e8e) · seller registered [`07a13d93…`](https://ccdexplorer.io/testnet/transactions/07a13d932bdac6acb48a36513dfdb9bbbd1b24b99141cab17e920ebcf5a0d475) · payment accepted after seller verification [`e95c86de…`](https://ccdexplorer.io/testnet/transactions/e95c86de4b9e7f6779d2cb178f3f0163466c2f72b74cdfc477ede214311e7ab4) · payment released after owner approval [`0ccaef18…`](https://ccdexplorer.io/testnet/transactions/0ccaef18fd97e0595af01d21d609995490f0ab9d41321b047cd23058ac880fc0)
+Transactions (CCDExplorer): first sponsored x402 payment [`b1c219c7…`](https://ccdexplorer.io/testnet/transactions/b1c219c7a3aa7373cbe104eea5caeb2ffeebded0b7e35a1d446eb7e6f86060fa) · agent registered [`69731f30…`](https://ccdexplorer.io/testnet/transactions/69731f3090efb4ecd448c179cdfea611bf085e8873b30b344d99b8a7dd4b383b) · agent wallet bound [`96564f7e…`](https://ccdexplorer.io/testnet/transactions/96564f7ea002c2b5c19a7024bbf0ea2101fa00608ea638e5c29069d175ed108e) · Agent Card pinned [`0f196513…`](https://ccdexplorer.io/testnet/transactions/0f19651363dc811dde0e847220ade1871a0cdd2b07b501bf223e5d9c0220a5e6) · mandate v3 pinned (CLI) [`447aec80…`](https://ccdexplorer.io/testnet/transactions/447aec80daa7168a4817a91bef5b5bf5dd27f122dbf7a3697ec7a72125117e8e) · **mandate v4 signed in Concordium Wallet** [`9e1a9e49…`](https://ccdexplorer.io/testnet/transactions/9e1a9e49142a956a538277a6ad751d668ee8d79b082efc7d60ac8830ae5a359b) · **on-chain kill switch set from the wallet** [`2dde0cbe…`](https://ccdexplorer.io/testnet/transactions/2dde0cbe013e4686863e0ed5f1165a87cb042ee8a79c29a5e7f91a1ce0d7b442) and lifted [`2766e7db…`](https://ccdexplorer.io/testnet/transactions/2766e7dbc91f89b89bd3a8e1e5648a30b42ded5a258d5d139ca6e172ad3da9ce) · seller registered [`07a13d93…`](https://ccdexplorer.io/testnet/transactions/07a13d932bdac6acb48a36513dfdb9bbbd1b24b99141cab17e920ebcf5a0d475) · payment accepted after seller verification [`e95c86de…`](https://ccdexplorer.io/testnet/transactions/e95c86de4b9e7f6779d2cb178f3f0163466c2f72b74cdfc477ede214311e7ab4) · payment released after owner approval [`0ccaef18…`](https://ccdexplorer.io/testnet/transactions/0ccaef18fd97e0595af01d21d609995490f0ab9d41321b047cd23058ac880fc0)
 
 ## Run it
 
@@ -130,9 +131,11 @@ curl -X POST 127.0.0.1:4020/fetch -H "x-agent-token: $TUGHRA_AGENT_TOKEN" -H 'co
      -d '{"url":"http://localhost:4021/reports/weather"}'
 ```
 
-With the demo mandate (instant ≤ 1 CCD, delay ≤ 2 CCD for 20 s, approval ≤ 3 CCD, 10 CCD a day): `/reports/weather` (0.5 CCD) pays at once, `/reports/market` (2) waits 20 s, `/reports/deep-dive` (3) needs your OK, `/reports/whale` (5) is refused. Try to cheat with `npm run impostor` (a stranger claims our badge → the seller refuses) or `npm run pin freeze` (on-chain kill switch; `npm run pin unfreeze` lifts it). Edit [`registry/mandate.json`](registry/mandate.json) and run `npm run pin mandate` to re-issue it; `npm run pin show` prints what the chain says.
+The audit log is at `127.0.0.1:4020/audit?format=csv` (or `json`, or the dashboard's *Export* buttons).
 
-End-to-end check against live testnet: `bash scripts/smoke.sh` — 30 checks, ~7 min; spends ~6.5 test CCD of the agent's daily budget (so once per UTC day per mandate), ~40 CCD of sponsor fees and two owner transactions.
+With the demo mandate (instant ≤ 1 CCD, delay ≤ 2 CCD for 20 s, approval ≤ 3 CCD, 10 CCD a day): `/reports/weather` (0.5 CCD) pays at once, `/reports/market` (2) waits 20 s, `/reports/deep-dive` (3) needs your OK, `/reports/whale` (5) is refused. Try to cheat with `npm run impostor` (a stranger claims our badge → the seller refuses) or `npm run pin freeze` (on-chain kill switch; `npm run pin unfreeze` lifts it). To change the limits, click **Edit mandate** in the dashboard and sign with the owner account in Concordium Wallet for Web (testnet); within seconds the signer enforces the new version. The CLI does the same from [`registry/mandate.json`](registry/mandate.json): `npm run pin mandate`. `npm run pin show` prints what the chain says; `npm run pin pull` copies a dashboard edit back into the repo file.
+
+End-to-end check against live testnet: `bash scripts/smoke.sh` — 33 checks, ~7 min; spends ~6.5 test CCD of the agent's daily budget (so once per UTC day per mandate), ~40 CCD of sponsor fees and two owner transactions.
 
 ## Use it from Claude (or any MCP agent)
 
@@ -165,9 +168,9 @@ After the facilitator verifies a payment and before it settles, the guard checks
 ## Security notes and limits
 
 - **Testnet only.** No real funds, no real identities.
-- `/fetch` needs the agent token and refuses browser requests, so a web page can't make the agent pay. Owner actions need a separate owner token that the agent never receives, and the dashboard never embeds it. An agent with full shell access to the owner's machine could still read files (including the owner key) — that's why the float is one period's budget and owner signing in the browser wallet is next on the roadmap.
+- `/fetch` needs the agent token and refuses browser requests, so a web page can't make the agent pay. Owner actions need a separate owner token that the agent never receives, and the dashboard never embeds it. Mandate edits and the kill switch are signed in the owner's browser wallet, so the owner key needn't be on the agent's machine at all (the CLI needs it only for registration and float top-ups). An agent with full shell access to that machine could still read the owner token and the agent key — that's why the float is one period's budget.
 - *Any badged seller* means **accountable, not trustworthy**: anyone can register a badged seller, so a prompt-injected agent could pay an attacker's badged seller within the instant tier until the daily budget runs out. Use an explicit allow list for tighter control. A payee counts as badged only if it owns a valid agent NFT.
-- Fails closed: if the signer can't read the mandate or kill switch it doesn't sign, and if a seller's checks can't complete it doesn't settle.
+- Fails closed: if the signer can't read the mandate, the kill switch or the agent's on-chain spending it doesn't sign, and if a seller's checks can't complete it doesn't settle.
 - Freezing stops new payments; a signature already handed to a seller stays valid until it expires (≤ 5 min, the seller's `maxTimeoutSeconds`, capped by the signer).
 - A seller sees only finalized spending, so two payments racing inside one finality window (~10 s) could both pass its audit; the signer's own budget counts pending payments and still holds.
 - Payments a seller never confirms stay reserved until their signature expires, then are settled from chain history.
@@ -177,10 +180,10 @@ After the facilitator verifies a payment and before it settles, the guard checks
 
 1. **Stablecoin mandates via Protocol-Level Tokens.** `@x402/concordium` already supports PLT transfers (EURR, USDR); mandates gain an `asset` per limit.
 2. **Protocol-level custody.** Today the bound is the agent float. With protocol-level spending locks the owner keeps custody and Tughra releases only within the mandate, turning the float into a protocol guarantee.
-3. **Owner signs from Concordium Wallet.** Mandate edits, kill switch and approvals signed in the browser wallet instead of a CLI; the owner key leaves the agent's machine.
+3. **Everything the owner does, from the wallet.** Mandate edits and the kill switch are already wallet-signed; next, approvals (a wallet-signed message instead of the owner token) and float top-ups, so nothing owner-side lives on the agent's machine.
 4. **Sellers.** No public Concordium x402 facilitator exists yet: a hosted facilitator + sponsor that runs `tughra-guard` makes the check independent of each seller. Publish the guard for other x402 server adapters. A sponsored transfer is 635 NRG — about 5 test CCD on testnet, around one euro cent on mainnet — so micro-prices need batching under the mandate.
 5. **Fleets and attributes.** One owner, many agents (CIS-8 binds external keys to an account), one mandate each; sellers may additionally ask the owner for zero-knowledge attribute proofs (age, residence).
-6. **Audit export** for EU AI Act record-keeping: every decision already carries a reason code; settled payments also carry a CCDExplorer link.
+6. **Audit trail for EU AI Act record-keeping**: today's local CSV/JSON export, signed by the signer and anchored on chain, so an auditor needn't trust the operator's file.
 
 ## Repository (main files)
 

@@ -84,11 +84,10 @@ echo "== attacks"
 check "web page can't make the agent pay (no agent token)" "$(curl -s -X POST $D/fetch -H 'content-type: text/plain' -d "{\"url\":\"$S/reports/weather\"}" | field error)" "agent token required"
 check "browser request refused even with the token (Origin set)" "$(curl -s -X POST $D/fetch -H "x-agent-token: $AT" -H 'Origin: https://evil.example' -d "{\"url\":\"$S/reports/weather\"}" | field error)" "agent token required"
 check "impostor claiming our badge refused by seller" "$(node --env-file=.env src/impostor.ts $S/reports/weather 2>/dev/null | grep -o payer_is_not_agent_wallet)" payer_is_not_agent_wallet
-node -e 'const m=require("./registry/mandate.json");m.limits.perPayment="3000000";m.tiers.instantMax="3000000";m.tiers.delayMax="3000000";m.limits.perPeriod="40000000";require("fs").writeFileSync("data/smoke/loose.json",JSON.stringify(m))'
-TUGHRA_PORT=4042 TUGHRA_DATA=data/smoke/t TUGHRA_MANDATE=data/smoke/loose.json node --env-file=.env src/tughra.ts > data/smoke/tamper.log 2>&1 & XP=$!
-for i in $(seq 1 30); do curl -s http://127.0.0.1:4042/status >/dev/null && break; sleep 1; done
-check "signer refuses a locally loosened mandate" "$(curl -s -m 60 -X POST http://127.0.0.1:4042/fetch -H "x-agent-token: $AT" -H 'content-type: application/json' -d "{\"url\":\"$S/reports/deep-dive\"}" | field reason)" mandate_mismatch
-kill $XP 2>/dev/null
+M=$(curl -s $D/status | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const m=JSON.parse(d).mandateDoc;console.log(JSON.stringify({limits:m.limits,tiers:m.tiers,payees:m.payees,expiresAt:m.expiresAt}))})')
+check "owner tx builder: registry accepts the next mandate version (dry run)" "$(curl -s -X POST $D/chain/build/mandate -d "$M" | field receiveName)" CIS-8004.setMetadata
+check "owner tx builder refuses unreachable tiers" "$(curl -s -X POST $D/chain/build/mandate -d "$(echo "$M" | sed 's/"instantMax":"[0-9]*"/"instantMax":"9000000"/')" | field error)" "instantMax must be <= delayMax"
+check "owner tx builder refuses other web pages" "$(curl -s -X POST $D/chain/build/status -H 'Origin: https://evil.example' -d '{}' | field error)" "foreign origin"
 
 echo "== unsettled payments are reconciled from the chain"
 SELLER_PORT=4044 SELLER_FAULT=after-settle SELLER_CHAIN_AUDIT=false SELLER_TIMEOUT_S=30 node --env-file=.env src/seller.ts > data/smoke/fault-a.log 2>&1 & FA=$!
@@ -119,6 +118,7 @@ import("@modelcontextprotocol/sdk/client/index.js").then(async ({ Client }) => {
 });' 2>/dev/null)
 check "MCP exposes only fetch + status" "$MCP" "tughra_fetch,tughra_status tughra-0001"
 check "dashboard served" "$(curl -s $D/ | grep -o 'Owner console' | head -1)" "Owner console"
+check "audit export (CSV)" "$(curl -s "$D/audit?format=csv" | head -1 | cut -d, -f1-6)" "id,time,url,payee,amountMicroCcd,decision"
 check "dashboard shows on-chain match" "$(sleep 2; curl -s $D/status | field mandateOnChain)" true
 
 echo; echo "passed $pass, failed $fail"; [ $fail -eq 0 ]

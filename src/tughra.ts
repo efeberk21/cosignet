@@ -8,9 +8,11 @@ import { ExactConcordiumScheme as Client } from "@x402/concordium/exact/client";
 import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePaymentSignatureHeader } from "@x402/core/http";
 import { EXPLORER_TX, GRPC_URL, NETWORK, loadWallet } from "./chain.ts";
 import { decide, periodStart, validateMandate, type Mandate, type Spend } from "./policy.ts";
-import { mandateHash } from "./mandate.ts";
+import { MANDATE_KEY, STATUS_KEY, encodeOnChain, mandateHash } from "./mandate.ts";
 import { accountBadged, agentSpending, onChainFrozen, onChainMandate, recentTransfers } from "./verify.ts";
-import { grpc, mcp } from "./registry.ts";
+import { grpc, mcp, simulate } from "./registry.ts";
+import { AccountAddress } from "@concordium/web-sdk";
+import { REGISTRY } from "./chain.ts";
 
 const PORT = Number(process.env.TUGHRA_PORT ?? 4020);
 const DATA = process.env.TUGHRA_DATA ?? "data";
@@ -29,16 +31,39 @@ type Entry = {
   releaseAt?: number | null; // pending: unix s for delay tier, null = waits for owner approval
   reason?: string; tx?: string; body?: unknown;
   signedAt?: number; signedUntil?: number; // window in which our signed payload could land on chain
+  decision?: "allow" | "delay" | "require_approval" | "deny"; mandateHash?: string; // audit trail
 };
 type State = { frozen: boolean; entries: Entry[] };
 
 mkdirSync(DATA, { recursive: true });
 const agent = loadWallet("AGENT_WALLET_FILE");
-const mandate: Mandate = JSON.parse(readFileSync(process.env.TUGHRA_MANDATE ?? "registry/mandate.json", "utf8"));
-const errs = validateMandate(mandate);
-if (errs.length) throw new Error(`invalid mandate: ${errs.join("; ")}`);
 const reg: { tokenId: string; badge: string } = JSON.parse(readFileSync(process.env.TUGHRA_AGENT ?? "registry/agent.json", "utf8"));
-const LOCAL_HASH = mandateHash(mandate);
+
+// The mandate is read from the chain, never from a local file: the owner edits it on chain (dashboard +
+// Concordium Wallet, or the pin CLI) and the signer adopts each new version.
+async function readPinned(): Promise<{ m: Mandate } | { reason: string }> {
+  const m = await onChainMandate(reg.tokenId).catch(() => undefined);
+  if (m === undefined) return { reason: "mandate_unreadable" };
+  if (!m) return { reason: "no_mandate" };
+  if (validateMandate(m).length || m.agent !== agent.address) return { reason: "mandate_invalid" };
+  return { m };
+}
+const first = await readPinned();
+if ("reason" in first) throw new Error(`cannot start: on-chain mandate for token ${reg.tokenId}: ${first.reason}`);
+let mandate: Mandate = first.m;
+let HASH = mandateHash(mandate);
+let mandateProblem: string | null = null; // set while the chain holds no usable mandate → every payment is refused
+// Re-read the chain's mandate. problem = why we can't pay now; changed = a new version was adopted.
+async function syncMandate(): Promise<{ problem: string | null; changed: boolean }> {
+  const r = await readPinned();
+  if ("reason" in r) { if (r.reason !== "mandate_unreadable") mandateProblem = r.reason; return { problem: r.reason, changed: false }; }
+  mandateProblem = null;
+  const h = mandateHash(r.m);
+  if (h === HASH) return { problem: null, changed: false };
+  console.log(`adopted on-chain mandate ${r.m.id} v${r.m.version} (${h.slice(0, 12)}…)`);
+  mandate = r.m; HASH = h;
+  return { problem: null, changed: true };
+}
 const statePath = `${DATA}/state.json`;
 const state: State = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : { frozen: false, entries: [] };
 const save = () => writeFileSync(statePath, JSON.stringify(state, null, 2));
@@ -52,9 +77,9 @@ const client = new Client({ accountAddress: agent.accountAddress, signer: agent.
 // reset the budget, and wallet-proxy indexing lag can't hide a payment we just made.
 const ownerAccount: string = (await mcp("agent_of", { token_id: reg.tokenId })).owner_account;
 let chainSpent = { period: 0n, total: 0n };
-async function refreshSpent() {
-  // shortcut: if the history read fails we keep the last value; sellers that audit still re-check. Upgrade: fail closed.
-  try { chainSpent = await agentSpending(agent.address, ownerAccount, mandate); } catch { /* keep last */ }
+// false = the chain history couldn't be read; callers deciding a payment then refuse (fail closed).
+async function refreshSpent(): Promise<boolean> {
+  try { chainSpent = await agentSpending(agent.address, ownerAccount, mandate); return true; } catch { return false; }
 }
 function spends(except?: string): Spend[] {
   const t = now(), issued = mandate.issuedAt ? Date.parse(mandate.issuedAt) / 1000 : 0;
@@ -89,9 +114,9 @@ async function pay(e: Entry, req: any) {
   e.status = "releasing"; save();
   return serial(async () => {
     if (state.frozen) return Object.assign(e, { status: "denied", reason: "frozen" }), save(); // frozen while waiting for the lock
-    // Fail closed: sign only if the limits we enforce are exactly the ones the owner pinned on chain.
-    const pinned = await onChainMandate(reg.tokenId).catch(() => null);
-    if (!pinned || mandateHash(pinned) !== LOCAL_HASH) return Object.assign(e, { status: "denied", reason: pinned ? "mandate_mismatch" : "mandate_unreadable" }), save();
+    // Fail closed: sign only if the mandate this payment was decided under is still the one pinned on chain.
+    const sync = await syncMandate();
+    if (sync.problem || sync.changed) return Object.assign(e, { status: "denied", reason: sync.problem ?? "mandate_changed" }), save();
     if (await onChainFrozen(reg.tokenId).catch(() => true)) return Object.assign(e, { status: "denied", reason: "frozen_on_chain" }), save();
     let partial;
     try { partial = await client.createPaymentPayload(2, req); }
@@ -116,11 +141,15 @@ async function fetchPaid(url: string, maxAmount?: string) {
   const q = await quote(url);
   if (q.free) return { status: "free", body: q.body };
   const amount = BigInt(q.req.amount);
-  const e: Entry = { id: randomUUID().slice(0, 8), url, payee: q.req.payTo, amount: q.req.amount, status: "pending", at: now() };
-  await refreshSpent();
-  const d = maxAmount && amount > BigInt(maxAmount)
-    ? { kind: "deny" as const, reason: "over_agent_max_amount" }
-    : decide(mandate, { frozen: state.frozen, spends: spends() }, { payee: e.payee, amount, payeeBadged: mandate.payees.anyBadged && await accountBadged(e.payee), now: now() });
+  const e: Entry = { id: randomUUID().slice(0, 8), url, payee: q.req.payTo, amount: q.req.amount, status: "pending", at: now(), mandateHash: HASH };
+  const payeeBadged = mandate.payees.anyBadged && await accountBadged(e.payee);
+  const fresh = await refreshSpent();
+  // No await from here to push(): concurrent requests must each see the others' reservations.
+  const d = maxAmount && amount > BigInt(maxAmount) ? { kind: "deny" as const, reason: "over_agent_max_amount" }
+    : mandateProblem ? { kind: "deny" as const, reason: mandateProblem }
+    : !fresh ? { kind: "deny" as const, reason: "spending_unreadable" }
+    : decide(mandate, { frozen: state.frozen, spends: spends() }, { payee: e.payee, amount, payeeBadged, now: now() });
+  e.decision = d.kind;
   state.entries.push(e);
   if (d.kind === "deny") Object.assign(e, { status: "denied", reason: d.reason });
   else if (d.kind === "delay") e.releaseAt = d.releaseAt;
@@ -139,8 +168,11 @@ async function release(e: Entry) {
     if (q.free) return Object.assign(e, { status: "cancelled", reason: "resource became free" }), save();
     if (BigInt(q.req.amount) > BigInt(e.amount) || q.req.payTo !== e.payee) return Object.assign(e, { status: "denied", reason: "price_or_payee_changed" }), save();
     e.amount = q.req.amount; // price may have dropped
-    await refreshSpent();
-    const d = decide(mandate, { frozen: state.frozen, spends: spends(e.id) }, { payee: e.payee, amount: BigInt(e.amount), payeeBadged: mandate.payees.anyBadged && await accountBadged(e.payee), now: now() });
+    const payeeBadged = mandate.payees.anyBadged && await accountBadged(e.payee);
+    if (mandateProblem) return Object.assign(e, { status: "denied", reason: mandateProblem }), save();
+    if (!(await refreshSpent())) return Object.assign(e, { status: "denied", reason: "spending_unreadable" }), save();
+    // No await between this decision and pay() marking the entry: it stays "releasing" (= reserved) throughout.
+    const d = decide(mandate, { frozen: state.frozen, spends: spends(e.id) }, { payee: e.payee, amount: BigInt(e.amount), payeeBadged, now: now() });
     if (d.kind === "deny") return Object.assign(e, { status: "denied", reason: d.reason }), save();
     await pay(e, q.req);
   } catch (err) {
@@ -174,14 +206,14 @@ async function reconcile() {
 setInterval(() => void reconcile().catch(() => {}), 15_000);
 
 // Chain facts for the dashboard, refreshed in the background: the agent's float (= worst-case loss)
-// and whether the pinned mandate still matches the one we enforce.
+// and whether the chain holds a usable mandate (adopting a new version if the owner re-pinned it).
 const chain = { agentBalance: null as string | null, mandateOnChain: null as boolean | null, frozenOnChain: null as boolean | null };
 async function refreshChain() {
   try {
     chain.agentBalance = String((await grpc().getAccountInfo(agent.accountAddress)).accountAmount.microCcdAmount);
-    const p = await onChainMandate(reg.tokenId);
+    await syncMandate();
     chain.frozenOnChain = await onChainFrozen(reg.tokenId);
-    chain.mandateOnChain = !!p && mandateHash(p) === LOCAL_HASH;
+    chain.mandateOnChain = !mandateProblem;
     await refreshSpent();
   } catch { /* keep last known values */ }
 }
@@ -194,7 +226,7 @@ function status() {
   const total = s.reduce((a, x) => a + x.amount, 0n);
   return {
     agent: agent.address, mandate: mandate.id, frozen: state.frozen, expiresAt: mandate.expiresAt,
-    badge: reg.badge, tokenId: reg.tokenId, mandateHash: LOCAL_HASH, limits: L, tiers: mandate.tiers, payees: mandate.payees, ...chain,
+    badge: reg.badge, tokenId: reg.tokenId, owner: ownerAccount, mandateHash: HASH, mandateDoc: mandate, mandateProblem, limits: L, tiers: mandate.tiers, payees: mandate.payees, ...chain,
     periodRemaining: String(BigInt(L.perPeriod) - period), totalRemaining: String(BigInt(L.total) - total),
     pending: state.entries.filter((e) => e.status === "pending").map(view),
     recent: state.entries.slice(-10).reverse().map(view),
@@ -202,6 +234,57 @@ function status() {
 }
 
 const view = (e: Entry) => ({ ...e, explorer: e.tx ? EXPLORER_TX(e.tx) : undefined });
+
+// Audit log: every request the agent made, the policy decision and its reason, the outcome, the mandate
+// it was decided under and the on-chain transaction. Content bodies are left out.
+const AUDIT_COLS = ["id", "time", "url", "payee", "amountMicroCcd", "decision", "status", "reason", "tx", "explorer", "mandateHash"] as const;
+const auditRows = () => state.entries.map((e) => ({
+  id: e.id, time: new Date(e.at * 1000).toISOString(), url: e.url, payee: e.payee, amountMicroCcd: e.amount,
+  decision: e.decision ?? "", status: e.status, reason: e.reason ?? "", tx: e.tx ?? "", explorer: e.tx ? EXPLORER_TX(e.tx) : "", mandateHash: e.mandateHash ?? "",
+}));
+const csvCell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : /^[=+\-@]/.test(v) ? `'${v}` : v); // quoting + no spreadsheet formulas
+function audit(res: ServerResponse, format: string | null) {
+  const rows = auditRows();
+  if (format === "csv") {
+    const csv = [AUDIT_COLS.join(","), ...rows.map((r) => AUDIT_COLS.map((c) => csvCell(r[c])).join(","))].join("\r\n") + "\r\n";
+    return void res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="tughra-audit.csv"' }).end(csv);
+  }
+  res.writeHead(200, { "content-type": "application/json", "content-disposition": 'attachment; filename="tughra-audit.json"' })
+    .end(JSON.stringify({ agent: agent.address, badge: reg.badge, tokenId: reg.tokenId, mandate: mandate.id, mandateHash: HASH, exportedAt: new Date().toISOString(), entries: rows }, null, 2));
+}
+
+// ── Owner transactions signed in Concordium Wallet ─────────────────────────────────────────────────
+// The signer never holds the owner key. It only prepares an unsigned registry update (via the hosted
+// registry MCP), dry-runs it, and the dashboard hands it to the owner's browser wallet to sign.
+const MAX_VALUE_BYTES = 478; // setMetadata fails to parse larger values (probed 2 Dec)
+async function unsignedSetMetadata(key: string, value: Buffer) {
+  const b = await mcp("build_set_metadata", { token_id: reg.tokenId, key, value_hex: value.toString("hex"), sender: ownerAccount });
+  const sim = await simulate({ accountAddress: AccountAddress.fromBase58(ownerAccount) } as any, b);
+  if (!sim.ok) throw new Error(`the registry would reject this update: ${(sim.reason as any)?.rejectReason ?? "rejected"}`);
+  return { sender: ownerAccount, contract: { index: Number(REGISTRY.index), subindex: Number(REGISTRY.subindex) }, receiveName: b.receive_name as string, parameterHex: b.parameter_hex as string, energy: Number(b.suggested_energy) * 2 };
+}
+
+// The owner's edit → the next mandate version. Identity, agent, asset and period length stay fixed.
+const isoSeconds = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+function nextMandate(p: any): Mandate {
+  const allow: string[] = Array.isArray(p?.payees?.allow) ? p.payees.allow.map((x: unknown) => String(x).trim()).filter(Boolean) : [];
+  for (const a of allow) try { AccountAddress.fromBase58(a); } catch { throw new Error(`not a Concordium account address: ${a}`); }
+  const exp = Date.parse(p?.expiresAt);
+  if (!(exp > Date.now())) throw new Error("expiresAt must be a future date");
+  if (!Number.isSafeInteger(p?.tiers?.delaySeconds)) throw new Error("delaySeconds must be a whole number");
+  const m: Mandate = {
+    id: mandate.id, version: mandate.version + 1, agent: agent.address, asset: "CCD",
+    limits: { perPayment: String(p?.limits?.perPayment), perPeriod: String(p?.limits?.perPeriod), periodSeconds: mandate.limits.periodSeconds, total: String(p?.limits?.total) },
+    payees: { allow, anyBadged: p?.payees?.anyBadged === true },
+    tiers: { instantMax: String(p?.tiers?.instantMax), delayMax: String(p?.tiers?.delayMax), delaySeconds: p.tiers.delaySeconds },
+    expiresAt: isoSeconds(exp),
+    issuedAt: p?.resetBudgets || !mandate.issuedAt ? isoSeconds(Date.now()) : mandate.issuedAt, // a new issuedAt restarts budget counting
+  };
+  const errs = validateMandate(m);
+  if (errs.length) throw new Error(errs.join("; "));
+  if (encodeOnChain(m).length > MAX_VALUE_BYTES) throw new Error(`mandate too large for registry metadata (${encodeOnChain(m).length} > ${MAX_VALUE_BYTES} bytes): shorten the allow list`);
+  return m;
+}
 
 function owner(req: IncomingMessage) {
   const origin = req.headers.origin;
@@ -220,7 +303,26 @@ createServer(async (req, res) => {
       return send(res, 200, await fetchPaid(target, maxAmount));
     }
     if (req.method === "GET" && a === "status") return send(res, 200, status());
+    if (req.method === "GET" && a === "audit") return audit(res, url.searchParams.get("format"));
     if (req.method === "GET" && a === "") return void res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(readFileSync(new URL("./dashboard.html", import.meta.url)));
+    if (req.method === "GET" && a === "vendor" && b === "concordium.web.min.js") {
+      // The Concordium web SDK, served from our own node_modules (no CDN on the owner's console).
+      return void res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "max-age=86400" })
+        .end(readFileSync(new URL("../node_modules/@concordium/web-sdk/lib/min/concordium.web.min.js", import.meta.url)));
+    }
+    if (req.method === "POST" && a === "chain") {
+      // Unsigned payloads only: harmless without the owner's wallet signature. Still refuse other web pages.
+      // localhost is accepted too: the wallet remembers connected accounts per origin, so it's a second, fresh origin.
+      if (req.headers.origin && ![`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`].includes(req.headers.origin)) return send(res, 403, { error: "foreign origin" });
+      if (b === "refresh") { await refreshChain(); return send(res, 200, status()); }
+      const p = JSON.parse(await body(req));
+      if (b === "build" && id === "status") return send(res, 200, await unsignedSetMetadata(STATUS_KEY, Buffer.from(p.frozen ? "frozen" : "active")));
+      if (b === "build" && id === "mandate") {
+        let m: Mandate;
+        try { m = nextMandate(p); } catch (err) { return send(res, 400, { error: (err as Error).message }); }
+        return send(res, 200, { ...(await unsignedSetMetadata(MANDATE_KEY, encodeOnChain(m))), mandate: m, mandateHash: mandateHash(m) });
+      }
+    }
     if (req.method === "POST" && a === "owner") {
       if (!owner(req)) return send(res, 401, { error: "owner token required" });
       if (b === "freeze") { state.frozen = true; for (const e of state.entries) if (e.status === "pending") Object.assign(e, { status: "cancelled", reason: "frozen" }); save(); return send(res, 200, status()); }

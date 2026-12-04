@@ -7,6 +7,7 @@
 //   node --env-file=.env src/pin.ts mandate    re-pin registry/mandate.json after editing it
 //   node --env-file=.env src/pin.ts freeze     on-chain kill switch (sellers refuse the agent); unfreeze to lift
 //   node --env-file=.env src/pin.ts show       print what the chain says
+//   node --env-file=.env src/pin.ts pull       copy the on-chain mandate into registry/mandate.json (after a dashboard edit)
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { NETWORK, REGISTRY, loadWallet } from "./chain.ts";
@@ -102,6 +103,17 @@ if (cmd === "register") {
   // On-chain kill switch: every verifying seller refuses this agent while frozen, whatever the signer does.
   const value = Buffer.from(cmd === "freeze" ? "frozen" : "active").toString("hex");
   await send(`${cmd} (setMetadata ${STATUS_KEY})`, await mcp("build_set_metadata", { token_id: tokenId(), key: STATUS_KEY, value_hex: value, sender: owner.address }));
+} else if (cmd === "pull") {
+  const md = await mcp("get_metadata", { token_id: tokenId(), key: MANDATE_KEY });
+  if (!md?.value_hex) throw new Error("no mandate on chain");
+  const m = decodeOnChain(Buffer.from(md.value_hex, "hex"));
+  const { limits: L, payees: P, tiers: T } = m; // human key order; the hash is over canonical JSON, so order doesn't matter
+  const out = { id: m.id, version: m.version, agent: m.agent, asset: m.asset,
+    limits: { perPayment: L.perPayment, perPeriod: L.perPeriod, periodSeconds: L.periodSeconds, total: L.total },
+    payees: { allow: P.allow, anyBadged: P.anyBadged }, tiers: { instantMax: T.instantMax, delayMax: T.delayMax, delaySeconds: T.delaySeconds },
+    expiresAt: m.expiresAt, issuedAt: m.issuedAt };
+  writeFileSync(MANDATE_FILE, JSON.stringify(out, null, 2) + "\n");
+  console.log(`wrote ${MANDATE_FILE}: ${m.id} v${m.version} sha256 ${mandateHash(m)}`);
 } else if (cmd === "show") {
   const token_id = tokenId();
   const ag = await mcp("agent_of", { token_id });
@@ -113,7 +125,7 @@ if (cmd === "register") {
     frozenOnChain: (await mcp("get_metadata", { token_id, key: STATUS_KEY }))?.value_text === "frozen",
     badge_valid: badge.badge_valid, issues: badge.issues });
 } else {
-  console.log("usage: pin.ts register|wallet|card|uri|mandate|freeze|unfreeze|show");
+  console.log("usage: pin.ts register|wallet|card|uri|mandate|freeze|unfreeze|show|pull");
 }
 process.exit(0);
 

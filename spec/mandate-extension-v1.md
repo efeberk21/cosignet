@@ -51,6 +51,6 @@ Before settling an x402 payment whose request carries `X-Concordium-Badge: <badg
 2. The verified payer equals the token's agent wallet, and is not the token's owner.
 3. `tughra.status` is not `frozen`.
 4. The mandate decodes, is for this payer and hasn't expired. The amount is ≤ `perPayment`, and the payee is allowed.
-5. The agent's successful outgoing transfers since `issuedAt` (excluding transfers back to the owner), plus this amount, stay within `perPeriod` for the current period and within `total`.
+5. All CCD that left the agent's account since `issuedAt`, by any transaction type, fees excluded (excluding transfers back to the owner), plus this amount, stay within `perPeriod` for the current period and within `total`.
 
 Reference implementation: [`src/verify.ts`](../src/verify.ts) and the x402 hook [`src/guard.ts`](../src/guard.ts).

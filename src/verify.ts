@@ -38,8 +38,9 @@ export async function onChainFrozen(tokenId: string): Promise<boolean> {
   return md?.value_text === "frozen";
 }
 
-// The agent's real spending from the chain: successful outgoing CCD transfers, excluding money sent
-// back to the owner (float sweeps). Period = current UTC window; total = since mandate.issuedAt.
+// The agent's real spending from the chain: every CCD that left the account (any transaction type:
+// transfer, transfer with memo, contract call…, via the wallet-proxy's net `subtotal`, fees excluded),
+// except money sent back to the owner (float sweeps). Period = current UTC window; total = since mandate.issuedAt.
 export async function agentSpending(agent: string, owner: string, m: Mandate, now = Date.now() / 1000) {
   const since = m.issuedAt ? Date.parse(m.issuedAt) / 1000 : 0;
   const from = Math.max(periodStart(now, m.limits.periodSeconds), since); // same rule as policy.decide
@@ -51,10 +52,10 @@ export async function agentSpending(agent: string, owner: string, m: Mandate, no
     const { transactions } = (await r.json()) as { transactions: any[] };
     for (const t of transactions) {
       if (t.blockTime < since) return { period, total };
-      const d = t.details ?? {};
-      if (d.type !== "transfer" || d.outcome !== "success" || d.transferSource !== agent || d.transferDestination === owner) continue;
-      total += BigInt(d.transferAmount);
-      if (t.blockTime >= from) period += BigInt(d.transferAmount);
+      const out = -BigInt(t.subtotal ?? "0"); // negative subtotal = CCD left the account; failed txs move nothing
+      if (out <= 0n || t.details?.transferDestination === owner) continue;
+      total += out;
+      if (t.blockTime >= from) period += out;
     }
     if (transactions.length < 1000) break;
     cursor = transactions.at(-1).id;

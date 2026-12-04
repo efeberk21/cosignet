@@ -65,6 +65,21 @@
   .owner { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
   input { flex: 1; background: var(--ink); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 8px 10px; font: 13px var(--mono); }
   .msg { min-height: 20px; color: var(--bad); font-size: 13px; margin-top: 8px; }
+  .row { display: flex; gap: 8px; margin-top: 8px; } .row button { flex: 1; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--gold); border-radius: 14px; padding: 22px; width: min(560px, 92vw); }
+  dialog::backdrop { background: rgba(5,7,10,.7); }
+  dialog h2 { margin-bottom: 4px; } dialog p.sub { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+  .form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+  .form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  .form label.wide { grid-column: 1 / -1; }
+  .form label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
+  .form input, .form textarea { background: var(--ink); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 8px 10px; font: 13px var(--mono); }
+  .form input[type=checkbox] { flex: none; width: 16px; height: 16px; accent-color: var(--gold); }
+  .form textarea { min-height: 54px; resize: vertical; }
+  .form input:not([type=checkbox]), .form textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+  dialog { box-sizing: border-box; max-height: 92vh; overflow: auto; }
+  @media (max-width: 520px) { .form { grid-template-columns: 1fr; } }
+  .wmsg { min-height: 20px; font-size: 13px; margin-top: 12px; color: var(--muted); } .wmsg.bad { color: var(--bad); } .wmsg.ok { color: var(--ok); }
   footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
   @media (max-width: 860px) { .stats { grid-template-columns: repeat(2, 1fr); } .grid { grid-template-columns: 1fr; } .chips { margin-left: 0; } }
 </style>
@@ -80,7 +95,7 @@
     </div>
   </header>
   <div class="frozen-banner" role="alert"><b>Spending is frozen.</b> The agent can't pay anyone until you unfreeze.</div>
-  <div class="frozen-banner" id="chainFrozen" role="alert" style="display:none"><b>Frozen on chain.</b> Your kill switch (<code>tughra.status</code> on the registry) is set: every verifying seller refuses this agent, even if this signer were compromised. Lift it with <code>npm run pin unfreeze</code>.</div>
+  <div class="frozen-banner" id="chainFrozen" role="alert" style="display:none"><b>Frozen on chain.</b> Your kill switch (<code>tughra.status</code> on the registry) is set: every verifying seller refuses this agent, even if this signer were compromised. Lift it with <b>Lift on-chain kill switch</b> below (signed in Concordium Wallet).</div>
 
   <div class="stats">
     <div class="stat"><label>Left today</label><b id="period">…</b><span id="periodOf"></span><div class="bar"><i id="periodBar"></i></div></div>
@@ -98,16 +113,39 @@
       <h2 id="h-mandate">Mandate</h2>
       <div class="tiers" id="tiers"></div>
       <dl id="limits"></dl>
-      <button class="freeze danger" id="freeze" style="margin-top:16px">Freeze all spending</button>
+      <div class="row" style="margin-top:16px"><button id="edit">Edit mandate</button><button id="killswitch" class="danger">Kill switch on chain</button></div>
+      <div class="wmsg" id="wmsg" role="status"></div>
+      <button class="freeze danger" id="freeze" style="margin-top:8px">Freeze all spending</button>
       <div class="owner"><input id="token" type="password" placeholder="Owner token (from .env)" aria-label="Owner token" autocomplete="off"></div>
       <div class="msg" id="msg" role="status"></div>
     </section>
   </div>
 
   <section style="margin-top:16px" aria-labelledby="h-activity">
-    <h2 id="h-activity">Activity</h2>
+    <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><h2 id="h-activity" style="margin-right:auto">Activity</h2>
+      <a class="chip" href="/audit?format=csv" download>Export audit CSV</a><a class="chip" href="/audit?format=json" download>JSON</a></div>
     <table><thead><tr><th>When</th><th>Resource</th><th style="text-align:right">Amount</th><th>Status</th><th>Proof / reason</th></tr></thead><tbody id="activity"></tbody></table>
   </section>
+  <dialog id="editor" aria-labelledby="h-editor">
+    <form method="dialog" id="mform">
+      <h2 id="h-editor">Edit mandate</h2>
+      <p class="sub">You sign the new version with your owner account in Concordium Wallet. It goes on chain under the agent's registry entry; the signer and every verifying seller follow it.</p>
+      <div class="form">
+        <label>Per payment (CCD)<input name="perPayment" inputmode="decimal" required></label>
+        <label>Per day (CCD)<input name="perPeriod" inputmode="decimal" required></label>
+        <label>Total (CCD)<input name="total" inputmode="decimal" required></label>
+        <label>Expires (UTC date)<input name="expiresAt" type="date" required></label>
+        <label>Pay at once up to (CCD)<input name="instantMax" inputmode="decimal" required></label>
+        <label>Wait, then pay up to (CCD)<input name="delayMax" inputmode="decimal" required></label>
+        <label>Wait time (seconds)<input name="delaySeconds" inputmode="numeric" required></label>
+        <label class="check" style="align-self:end"><input type="checkbox" name="anyBadged"> Any Verified-by-Concordium seller</label>
+        <label class="wide">Allowed sellers (account addresses, one per line)<textarea name="allow" spellcheck="false"></textarea></label>
+        <label class="check wide"><input type="checkbox" name="resetBudgets"> Restart budget counting now (new issue date)</label>
+      </div>
+      <div class="wmsg" id="emsg" role="status"></div>
+      <div class="row" style="margin-top:14px"><button value="cancel" formnovalidate>Cancel</button><button class="primary" id="sign" value="sign">Sign with Concordium Wallet</button></div>
+    </form>
+  </dialog>
   <footer>Concordium proves who the agent is. Tughra enforces what it may spend, and publishes the limits on chain.</footer>
 </main>
 <script>
@@ -139,9 +177,12 @@ function render(s) {
   $("badgeDot").className = "dot ok";
   const pinOk = s.mandateOnChain;
   $("pinDot").className = "dot " + (pinOk ? "ok" : pinOk === false ? "bad" : "");
-  $("pinText").textContent = pinOk ? "On-chain mandate matches" : pinOk === false ? "On-chain mandate MISMATCH — signer refuses" : "Checking on-chain mandate…";
+  $("pinText").textContent = pinOk ? "Enforcing on-chain mandate v" + s.mandateDoc.version : pinOk === false ? "No usable on-chain mandate (" + (s.mandateProblem ?? "unreadable").replaceAll("_", " ") + ") — signer refuses" : "Checking on-chain mandate…";
   $("pin").className = "chip" + (pinOk === false ? " bad" : "");
   $("chainFrozen").style.display = s.frozenOnChain ? "block" : "none";
+  $("killswitch").textContent = s.frozenOnChain ? "Lift on-chain kill switch" : "Kill switch on chain";
+  $("killswitch").className = s.frozenOnChain ? "primary" : "danger";
+  cur = s;
 
   const L = s.limits, T = s.tiers;
   $("period").textContent = ccd(s.periodRemaining); $("periodOf").textContent = "of " + ccd(L.perPeriod) + " per day";
@@ -179,6 +220,109 @@ function render(s) {
     <td>${e.explorer ? `<a href="${esc(e.explorer)}" target="_blank" rel="noopener">CCDExplorer ↗</a>` : esc((e.reason ?? "").replaceAll("_", " "))}</td>
   </tr>`).join("") || `<tr><td colspan="5" class="empty">No activity yet.</td></tr>`;
 }
+
+// ── Owner actions signed in Concordium Wallet (browser extension) ──────────────────────────────
+// The signer prepares an unsigned registry update; the wallet shows it and the owner signs it.
+let cur = null;
+const TESTNET_GENESIS = "4221332d34e1694168c2a0c0b3fd0f27";
+const micro = (v) => { const t = String(v).trim(); if (!/^\d+(\.\d{1,6})?$/.test(t)) throw new Error("amounts must be CCD numbers, e.g. 2.5"); const [i, f = ""] = t.split("."); return (BigInt(i) * 1000000n + BigInt(f.padEnd(6, "0"))).toString(); };
+const toCcd = (m) => String(Number(m) / 1e6);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function say(el, text, kind = "") { el.className = "wmsg " + kind; el.innerHTML = text; }
+
+async function sdk() {
+  if (!window.concordiumSDK) await new Promise((ok, fail) => {
+    const sc = document.createElement("script"); sc.src = "/vendor/concordium.web.min.js";
+    sc.onload = ok; sc.onerror = () => fail(new Error("couldn't load the Concordium SDK from the signer")); document.head.append(sc);
+  });
+  return window.concordiumSDK;
+}
+
+// Ask the wallet to sign + submit an unsigned update from the signer, as the owner account.
+async function walletSend(b) {
+  const S = await sdk();
+  for (let i = 0; i < 20 && !window.concordium; i++) await sleep(100);
+  const w = window.concordium;
+  if (!w) throw new Error("Concordium Wallet extension not found in this browser.");
+  let accounts = (await w.requestAccounts?.().catch(() => [])) ?? [];
+  // A site can be allowlisted with no account attached (requestAccounts → []). connect() then asks the wallet
+  // to connect the account currently selected in it, so: select the owner account in the wallet, click again.
+  if (!accounts.includes(b.sender)) { const a = await w.connect?.().catch(() => undefined); if (a) accounts = [...accounts, a]; }
+  if (!accounts.includes(b.sender)) { const a = await w.getMostRecentlySelectedAccount?.().catch(() => undefined); if (a) accounts = [...accounts, a]; }
+  const chain = await w.getSelectedChain?.();
+  if (chain && !chain.startsWith(TESTNET_GENESIS)) throw new Error("Switch Concordium Wallet to testnet.");
+  // A page can't disconnect accounts: which accounts this site sees is managed inside the wallet.
+  if (!accounts.includes(b.sender)) throw new Error("Concordium Wallet connected " + (accounts.map(short).join(", ") || "no account") +
+    " to this page, not the owner account " + short(b.sender) + ". In the wallet, select the owner account and connect it to " + location.host +
+    " (or remove " + location.host + " from the wallet's connected sites and try again).");
+  const n = b.parameterHex.length / 2; // raw parameter bytes, passed through unchanged via a ByteArray(n) type schema
+  const schema = btoa(String.fromCharCode(0x1e, n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255));
+  return w.sendTransaction(b.sender, S.AccountTransactionType.Update, {
+    amount: S.CcdAmount.zero(), address: S.ContractAddress.create(b.contract.index, b.contract.subindex),
+    receiveName: S.ReceiveName.fromString(b.receiveName), maxContractExecutionEnergy: S.Energy.create(b.energy),
+  }, b.parameterHex, { type: "TypeSchema", value: schema });
+}
+
+async function build(kind, body) {
+  const r = await fetch("/chain/build/" + kind, { method: "POST", body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+
+// After submitting: keep asking the signer to re-read the chain until it shows the change.
+async function untilOnChain(el, tx, done, what) {
+  const link = `<a href="https://ccdexplorer.io/testnet/transactions/${esc(tx)}" target="_blank" rel="noopener">transaction ↗</a>`;
+  say(el, `Submitted (${link}). Waiting for finalization…`);
+  for (let i = 0; i < 30; i++) {
+    await sleep(3000);
+    const s = await (await fetch("/chain/refresh", { method: "POST" })).json().catch(() => null);
+    if (s && done(s)) { render(s); return say(el, `${what} — on chain (${link}).`, "ok"); }
+  }
+  say(el, `Submitted (${link}), not visible yet — the signer picks it up within 15 s once final.`);
+}
+
+$("killswitch").onclick = async () => {
+  const want = !cur?.frozenOnChain;
+  const el = $("wmsg");
+  try {
+    say(el, "Preparing the registry update…");
+    const b = await build("status", { frozen: want });
+    say(el, "Confirm in Concordium Wallet…");
+    const tx = await walletSend(b);
+    await untilOnChain(el, tx, (s) => s.frozenOnChain === want, want ? "Kill switch set: every verifying seller refuses this agent" : "Kill switch lifted");
+  } catch (e) { say(el, esc(e.message ?? e), "bad"); }
+};
+
+$("edit").onclick = () => {
+  const m = cur?.mandateDoc; if (!m) return;
+  const f = $("mform").elements;
+  f.perPayment.value = toCcd(m.limits.perPayment); f.perPeriod.value = toCcd(m.limits.perPeriod); f.total.value = toCcd(m.limits.total);
+  f.instantMax.value = toCcd(m.tiers.instantMax); f.delayMax.value = toCcd(m.tiers.delayMax); f.delaySeconds.value = m.tiers.delaySeconds;
+  f.expiresAt.value = m.expiresAt.slice(0, 10); f.anyBadged.checked = m.payees.anyBadged; f.allow.value = m.payees.allow.join("\n");
+  f.resetBudgets.checked = false; say($("emsg"), "");
+  $("editor").showModal();
+};
+
+$("mform").addEventListener("submit", async (ev) => {
+  if (ev.submitter?.value !== "sign") return; // Cancel closes the dialog
+  ev.preventDefault();
+  const f = $("mform").elements, el = $("emsg");
+  $("sign").disabled = true;
+  try {
+    const b = await build("mandate", {
+      limits: { perPayment: micro(f.perPayment.value), perPeriod: micro(f.perPeriod.value), total: micro(f.total.value) },
+      tiers: { instantMax: micro(f.instantMax.value), delayMax: micro(f.delayMax.value), delaySeconds: Number(f.delaySeconds.value) },
+      payees: { allow: f.allow.value.split(/\s+/).filter(Boolean), anyBadged: f.anyBadged.checked },
+      expiresAt: f.expiresAt.value + "T23:59:59Z", resetBudgets: f.resetBudgets.checked,
+    });
+    say(el, `Mandate v${b.mandate.version} checked by the registry (dry run). Confirm in Concordium Wallet…`);
+    const tx = await walletSend(b);
+    $("editor").close();
+    await untilOnChain($("wmsg"), tx, (s) => s.mandateHash === b.mandateHash, `Mandate v${b.mandate.version} is live — the signer enforces it`);
+  } catch (e) { say(el, esc(e.message ?? e), "bad"); }
+  finally { $("sign").disabled = false; }
+});
 
 async function refresh() {
   try { render(await (await fetch("/status")).json()); } catch { $("msg").textContent = "Tughra daemon unreachable."; }
