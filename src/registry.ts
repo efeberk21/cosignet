@@ -5,7 +5,7 @@ import {
   AccountTransactionType, CcdAmount, ContractAddress, Energy, Parameter, ReceiveName,
   TransactionExpiry, signTransaction, type AccountAddress, type AccountSigner,
 } from "@concordium/web-sdk";
-import { GRPC, REGISTRY } from "./chain.ts";
+import { GRPC, NET_NAME, REGISTRY } from "./chain.ts";
 
 const MCP = process.env.REGISTRY_MCP_URL ?? "https://agent-registry-mcp.concordium.com/mcp";
 export const grpc = () => new ConcordiumGRPCNodeClient(GRPC.host, GRPC.port, credentials.createSsl());
@@ -15,7 +15,7 @@ export async function mcp<T = any>(name: string, args: Record<string, unknown>):
   const r = await fetch(MCP, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: { network: "testnet", ...args } } }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: { network: NET_NAME, ...args } } }),
     signal: AbortSignal.timeout(20_000),
   });
   const text = await r.text();

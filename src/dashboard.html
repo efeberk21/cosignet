@@ -1,141 +1,250 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cosignet · Owner console</title>
+<script>document.documentElement.className = localStorage.getItem("cosignetTheme") === "light" ? "light" : "dark";</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=VT323&display=swap" rel="stylesheet">
 <style>
-  :root {
-    --ink: #0f1218; --panel: #161a22; --line: #262c38; --text: #e8e4da; --muted: #9a958a;
-    --gold: #c9a24a; --gold-soft: rgba(201,162,74,.12); --ok: #6fbf8e; --warn: #e0a84e; --bad: #e06a5a;
-    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  }
+  .dark { --bg:#000; --panel:#0F0F11; --panel2:#17171A; --line:#1E1E22; --ctl:#3A3A40; --ink:#F4F4F5; --muted:#A1A1AA; --meta:#8A8A93;
+    --accent:#2F7BFF; --accentTint:rgba(47,123,255,.16); --onAccent:#000; --bad:#FF7A5C; --badTint:rgba(255,122,92,.14); --onBad:#000; --spent:#2A2A30; --lava:.7; color-scheme: dark; }
+  .light { --bg:#F6F6F7; --panel:#FFF; --panel2:#F4F4F5; --line:#E7E7EA; --ctl:#D1D1D6; --ink:#111113; --muted:#52525B; --meta:#6B6B73;
+    --accent:#1F5FE0; --accentTint:rgba(31,95,224,.1); --onAccent:#FFF; --bad:#C8442B; --badTint:rgba(200,68,43,.1); --onBad:#FFF; --spent:#D9D9DE; --lava:.4; color-scheme: light; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--ink); color: var(--text); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
-  main { max-width: 1120px; margin: 0 auto; padding: 28px 24px 64px; }
-  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
-  .seal { width: 44px; height: 44px; flex: none; }
-  h1 { font: 600 26px/1 var(--serif); margin: 0; letter-spacing: .01em; }
-  h1 small { display: block; font: 13px/1.6 system-ui, sans-serif; color: var(--muted); letter-spacing: 0; margin-top: 4px; }
-  .chips { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--text); text-decoration: none; }
-  .chip.gold { border-color: var(--gold); background: var(--gold-soft); }
-  .chip.bad { border-color: var(--bad); color: var(--bad); }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
-  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
-  .frozen-banner { display: none; margin: 20px 0 0; padding: 12px 16px; border: 1px solid var(--bad); border-radius: 10px; color: var(--bad); background: rgba(224,106,90,.08); }
-  .frozen .frozen-banner { display: block; }
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 24px 0; }
-  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
-  .stat label { color: var(--muted); font-size: 13px; }
-  .stat b { display: block; font: 600 26px/1.2 var(--mono); margin-top: 6px; font-variant-numeric: tabular-nums; }
-  .stat span { color: var(--muted); font-size: 12px; }
-  .stat.accent { border-color: var(--gold); }
-  .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 10px; overflow: hidden; }
-  .bar i { display: block; height: 100%; background: var(--gold); }
-  .grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
-  h2 { font: 600 17px/1.2 var(--serif); margin: 0 0 14px; }
-  .empty { color: var(--muted); font-size: 14px; }
-  .pending { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
-  .pending .what { flex: 1; min-width: 0; }
-  .pending .what div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pending .what small { color: var(--muted); }
-  .amt { font: 600 16px var(--mono); }
-  button { font: 600 13px system-ui, sans-serif; border-radius: 8px; padding: 8px 12px; cursor: pointer; border: 1px solid var(--line); background: transparent; color: var(--text); }
+  [hidden] { display: none !important; } /* pills, chips and counters set their own display */
+  html, body { margin: 0; background: var(--bg); }
+  body { position: relative; min-height: 100vh; overflow-x: hidden; color: var(--ink); font: 14px/20px Geist, system-ui, "Segoe UI", sans-serif; }
+  .fig { font-family: VT323, ui-monospace, monospace; font-variant-numeric: tabular-nums; line-height: 1; font-weight: 400; }
+  a { color: var(--accent); } a:hover { color: var(--ink); }
+  button { font: inherit; cursor: pointer; min-height: 44px; padding: 0 20px; border-radius: 12px; border: 1px solid var(--ctl); background: transparent; color: var(--ink);
+    transition: transform .1s ease-out, background-color .15s, border-color .15s; }
   button:hover { border-color: var(--muted); }
-  button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-  button.primary { background: var(--gold); border-color: var(--gold); color: #1a1407; }
-  button.danger { border-color: var(--bad); color: var(--bad); }
-  button.freeze { width: 100%; padding: 12px; font-size: 14px; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 14px; }
-  dt { color: var(--muted); } dd { margin: 0; font-family: var(--mono); text-align: right; }
-  .tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 16px 0; font-size: 12px; text-align: center; }
-  .tiers div { padding: 8px 4px; border-radius: 6px; border: 1px solid var(--line); }
-  .tiers b { display: block; font: 600 13px var(--mono); }
-  .t-ok { color: var(--ok); } .t-warn { color: var(--warn); } .t-gold { color: var(--gold); } .t-bad { color: var(--bad); }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th { text-align: left; color: var(--muted); font-weight: 500; padding: 8px 6px; border-bottom: 1px solid var(--line); }
-  td { padding: 9px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  td.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
-  .status { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-  .s-paid { color: var(--ok); } .s-pending, .s-releasing { color: var(--warn); } .s-denied, .s-failed, .s-unsettled { color: var(--bad); } .s-cancelled { color: var(--muted); }
-  a { color: var(--gold); }
-  .owner { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
-  input { flex: 1; background: var(--ink); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 8px 10px; font: 13px var(--mono); }
-  .wallet { display: flex; gap: 8px; align-items: center; margin-top: 16px; font-size: 13px; } .wallet span { flex: 1; }
-  .msg { min-height: 20px; color: var(--bad); font-size: 13px; margin-top: 8px; }
-  .row { display: flex; gap: 8px; margin-top: 8px; } .row button { flex: 1; }
-  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--gold); border-radius: 14px; padding: 22px; width: min(560px, 92vw); }
-  dialog::backdrop { background: rgba(5,7,10,.7); }
-  dialog h2 { margin-bottom: 4px; } dialog p.sub { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
-  .form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
-  .form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-  .form label.wide { grid-column: 1 / -1; }
-  .form label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
-  .form input, .form textarea { background: var(--ink); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 8px 10px; font: 13px var(--mono); }
-  .form input[type=checkbox] { flex: none; width: 16px; height: 16px; accent-color: var(--gold); }
-  .form textarea { min-height: 54px; resize: vertical; }
-  .form input:not([type=checkbox]), .form textarea { width: 100%; min-width: 0; box-sizing: border-box; }
-  dialog { box-sizing: border-box; max-height: 92vh; overflow: auto; }
-  @media (max-width: 520px) { .form { grid-template-columns: 1fr; } }
-  .wmsg { min-height: 20px; font-size: 13px; margin-top: 12px; color: var(--muted); } .wmsg.bad { color: var(--bad); } .wmsg.ok { color: var(--ok); }
-  footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
-  @media (max-width: 860px) { .stats { grid-template-columns: repeat(2, 1fr); } .grid { grid-template-columns: 1fr; } .chips { margin-left: 0; } }
+  button:active { transform: scale(.97); }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  button.primary { border: 0; background: var(--accent); color: var(--onAccent); font-weight: 600; }
+  button.danger { border-color: var(--bad); color: var(--bad); font-weight: 500; }
+  button.dangerFill { border: 0; background: var(--bad); color: var(--onBad); font-weight: 600; }
+  button.pill, a.pill { min-height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; display: inline-flex; align-items: center; gap: 8px;
+    border: 1px solid var(--ctl); color: var(--ink); text-decoration: none; background: transparent; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line);
+    font-size: 13px; color: var(--ink); text-decoration: none; }
+  .chip.bad { border-color: var(--bad); color: var(--bad); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--meta); flex: none; }
+  .dot.ok { background: var(--accent); } .dot.bad { background: var(--bad); }
+  .px { width: 6px; height: 6px; border-radius: 1px; background: currentColor; flex: none; }
+  .card { border-radius: 20px; background: var(--panel); border: 1px solid var(--line); }
+  .inner { border-radius: 14px; background: var(--panel2); }
+  h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .muted { color: var(--muted); } .meta { color: var(--meta); } .t-ok { color: var(--accent); } .t-bad { color: var(--bad); }
+
+  /* lava lamp: a low-res metaball field, upscaled and softened, so blobs merge and their colours mix */
+  #lava { position: fixed; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); pointer-events: none; z-index: 0; opacity: var(--lava); filter: blur(14px) saturate(1.1); }
+  #pour { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; display: block; }
+  @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+
+  main { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 24px 24px 56px; display: flex; flex-direction: column; gap: 16px; }
+  header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 4px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+  .mark { width: 26px; height: 26px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+  .mark i { border-radius: 1px; } .mark i:nth-child(odd) { background: var(--accent); }
+  .banner { display: none; padding: 14px 18px; border-radius: 16px; border: 1px solid var(--bad); background: var(--badTint); color: var(--ink); }
+  .banner b { color: var(--bad); }
+  .frozen #localFrozen { display: block; }
+
+  .hero { position: relative; min-height: 300px; overflow: hidden; }
+  #field { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .heroIn { position: relative; padding: 28px; display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-end; justify-content: space-between; }
+  .big { font-size: 128px; line-height: .8; color: var(--accent); }
+  .blocks { display: flex; gap: 3px; } .blocks i { width: 12px; height: 12px; border-radius: 3px; background: var(--spent); } .blocks i.on { background: var(--accent); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; flex: 1 1 520px; max-width: 620px; }
+  .stat { padding: 16px; } .stat .fig { font-size: 44px; margin-top: 8px; } .stat small { display: block; color: var(--meta); font-size: 12px; line-height: 16px; margin-top: 4px; }
+  .stat.risk { background: var(--badTint); box-shadow: inset 0 0 0 1px var(--bad); } .stat.risk > div:first-child { color: var(--bad); }
+
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+  .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .side { position: sticky; top: 16px; min-width: 0; }
+  @media (max-width: 960px) { .cols { grid-template-columns: 1fr; } .side { position: static; } }
+  .boxhead { padding: 12px 12px 10px; display: flex; align-items: center; gap: 8px; }
+  .count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--badTint); color: var(--bad); font-size: 12px; display: inline-grid; place-items: center; }
+  .pend { padding: 16px; display: flex; flex-direction: column; gap: 12px; } .pend + .pend { margin-top: 8px; }
+  .pend.ask { box-shadow: inset 0 0 0 1px var(--accent); }
+  .tag { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+  .pendTop { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; } .pendTop b { font-size: 16px; font-weight: 500; margin-right: auto; overflow-wrap: anywhere; }
+  .cd { display: flex; align-items: center; gap: 12px; } .cd .blocks { flex: 1; } .cd .blocks i { flex: 1; width: auto; height: 6px; border-radius: 2px; } .cd .blocks i.on { background: var(--bad); }
+  .empty { padding: 20px 16px; color: var(--muted); }
+
+  dl.list { margin: 0; padding: 0 14px; display: grid; grid-template-columns: auto 1fr; }
+  dl.list dt, dl.list dd { margin: 0; padding: 10px 0; border-top: 1px solid var(--line); }
+  dl.list dt { color: var(--muted); } dl.list dd { text-align: right; overflow-wrap: anywhere; }
+  dl.list dt:first-of-type, dl.list dt:first-of-type + dd { border-top: 0; }
+  .btnrow { display: flex; gap: 8px; flex-wrap: wrap; } .btnrow > * { flex: 1; }
+  .wallet { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .safety { padding: 14px; background: var(--badTint); display: flex; flex-direction: column; gap: 10px; }
+  .msg { min-height: 20px; color: var(--bad); font-size: 13px; }
+  .wmsg { min-height: 20px; font-size: 13px; color: var(--muted); } .wmsg.bad { color: var(--bad); } .wmsg.ok { color: var(--accent); }
+  .wmsg.step { color: var(--text, #fff); font-size: 14px; line-height: 1.5; text-align: left; border: 1px solid var(--accent); border-radius: 10px; padding: 12px 14px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .wmsg.step ol { margin: 6px 0 0; padding-left: 20px; } .wmsg.step li { margin: 3px 0; }
+
+  .act { padding: 20px; }
+  .tablebox { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 680px; }
+  th { text-align: left; color: var(--meta); font-weight: 400; font-size: 12px; padding: 10px; }
+  td { padding: 12px 10px; border-top: 1px solid var(--line); vertical-align: middle; }
+  td.num { text-align: right; font-size: 22px; white-space: nowrap; }
+  td small { display: block; color: var(--meta); font-size: 12px; line-height: 16px; }
+  .st { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
+  .st.good { background: var(--accentTint); color: var(--accent); } .st.warn { background: var(--badTint); color: var(--bad); }
+  footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; color: var(--meta); font-size: 13px; }
+
+  dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 20px; padding: 24px; width: min(580px, 92vw); max-height: 92vh; overflow: auto; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog p.sub { color: var(--muted); font-size: 13px; margin: 6px 0 18px; }
+  .form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+  .form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+  .form label.full { grid-column: 1 / -1; }
+  .form label.check { flex-direction: row; align-items: center; gap: 10px; color: var(--ink); }
+  .form input, .form textarea { width: 100%; min-width: 0; min-height: 44px; background: var(--bg); border: 1px solid var(--ctl); border-radius: 10px; color: var(--ink); padding: 10px 12px; font: 15px ui-monospace, monospace; }
+  .form input[type=checkbox] { flex: none; width: 18px; min-height: 18px; height: 18px; accent-color: var(--accent); }
+  .form textarea { min-height: 64px; resize: vertical; }
+  @media (max-width: 520px) { .form { grid-template-columns: 1fr; } .big { font-size: 96px; } .heroIn { padding: 20px; } }
+
+  /* front door: welcome → unlock → console */
+  body.gated { overflow: hidden; } body.gated main { visibility: hidden; }
+  #gate { position: fixed; inset: 0; z-index: 40; display: none; background: color-mix(in srgb, var(--bg) 45%, transparent); transition: background-color .6s; }
+  body.gated #gate { display: block; }
+  #gname { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .gIn { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 46vh 24px 40px; text-align: center;
+    transition: opacity .45s ease, transform .6s cubic-bezier(.2,.8,.2,1); }
+  .gStep { display: flex; flex-direction: column; align-items: center; gap: 18px; animation: gIn .7s cubic-bezier(.2,.8,.2,1) both; }
+  .gStep[hidden] { display: none; }
+  @keyframes gIn { from { opacity: 0; transform: translateY(14px); } }
+  .gLead { margin: 0; font-size: clamp(28px, 4vw, 44px); line-height: 1.08; font-weight: 600; letter-spacing: -.02em; }
+  .gSub { margin: 0; max-width: 520px; color: var(--muted); font-size: 16px; line-height: 24px; }
+  .gChips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .gGo { min-height: 52px; padding: 0 32px; border-radius: 14px; font-size: 16px; margin-top: 6px; }
+  .gHint { font-size: 12px; margin-top: -8px; }
+  #gUnlock { width: min(420px, 100%); padding: 28px; text-align: left; align-items: stretch; gap: 14px; }
+  #gUnlock p { margin: 0; font-size: 14px; line-height: 21px; }
+  #gUnlock .msg { min-height: 0; } #gUnlock .msg:empty { display: none; }
+  .gRead { border: 0; min-height: 36px; color: var(--muted); } .gRead:hover { color: var(--ink); }
+  .gLink { border: 0; min-height: 28px; padding: 0; font-size: 13px; color: var(--meta); text-decoration: underline; text-underline-offset: 3px; } .gLink:hover { color: var(--ink); }
+  #gUnlock .meta { margin: 0; font-size: 13px; line-height: 19px; }
+  /* one place for every result, always on screen */
+  #toast { position: fixed; left: 50%; bottom: 24px; z-index: 60; transform: translate(-50%, 16px); opacity: 0; pointer-events: none; max-width: min(560px, calc(100vw - 32px));
+    padding: 12px 16px; border-radius: 14px; background: var(--panel2); border: 1px solid var(--ctl); color: var(--ink); font-size: 14px; line-height: 20px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.35); transition: opacity .2s, transform .25s cubic-bezier(.2,.8,.2,1); }
+  #toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  #toast.ok { border-color: var(--accent); } #toast.bad { border-color: var(--bad); } #toast a { margin-left: 4px; }
+  /* locked: owner buttons say so instead of failing quietly */
+  body.locked [data-act], body.locked #freeze { opacity: .55; }
+  .lockNote { display: none; font-size: 12px; color: var(--meta); } body.locked .lockNote { display: block; }
+  .pausebox { padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; } .pausebox p { margin: 0; flex: 1 1 280px; color: var(--muted); font-size: 13px; line-height: 19px; }
+  .shake { animation: shake .4s ease; } @keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+  #gate.out { background: transparent; pointer-events: none; } #gate.out .gIn { opacity: 0; transform: translateY(-16px) scale(.98); }
+  @keyframes rise { from { opacity: 0; transform: translateY(22px) scale(.985); } }
+  body.enter .r { animation: rise .8s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i) * 70ms + 120ms); }
+  @media (prefers-reduced-motion: reduce) { .gStep, body.enter .r { animation: none; } .gIn { transition: none; } }
 </style>
 </head>
-<body>
+<body class="gated">
+<canvas id="lava" aria-hidden="true"></canvas>
+<div id="gate" role="dialog" aria-modal="true" aria-label="Cosignet">
+  <canvas id="gname" aria-hidden="true"></canvas>
+  <div class="gIn">
+    <div class="gStep" id="gWelcome">
+      <p class="gLead">Your AI agent pays.<br>Only inside your rules.</p>
+      <p class="gSub">Cosignet holds your agent's key and signs a payment only when it fits the limits you pinned on Concordium.</p>
+      <div class="gChips"><span class="chip"><span class="dot" id="gLiveDot"></span><span id="gLive">Looking for the signer…</span></span><span class="chip" id="gAgent" hidden></span></div>
+      <button class="primary gGo" id="gOpen">Open console</button>
+      <div class="meta gHint">or press Enter</div>
+    </div>
+    <form class="gStep card" id="gUnlock" hidden>
+      <h2>Unlock owner actions</h2>
+      <p class="muted">Approving, declining and pausing payments need your owner account. Sign a one-time message in Concordium Wallet. Nothing goes on chain and there is no fee.</p>
+      <div class="msg" id="gMsg" role="status"></div>
+      <button class="primary" id="gUnlockBtn">Unlock with Concordium Wallet</button>
+      <button type="button" class="gRead" id="gRead">Look around read-only</button>
+      <button type="button" class="gLink" id="gNoWallet">No Concordium Wallet in this browser?</button>
+      <p class="meta" id="gPairHelp" hidden>When the signer started on this computer, it showed a one-time link. Open that link in this browser and owner actions unlock right away.</p>
+    </form>
+  </div>
+</div>
 <main>
   <header>
-    <svg class="seal" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="#c9a24a" stroke-width="1.5"/><path d="M14 31c6-1 10-6 10-15m0 0c0 9 4 14 10 15M17 21c4 0 7-2 7-5m0 0c0 3 3 5 7 5M12 34h24" fill="none" stroke="#c9a24a" stroke-width="1.8" stroke-linecap="round"/></svg>
-    <h1>Cosignet<small>Owner console · agent <span id="agent" style="font-family:var(--mono)">…</span></small></h1>
-    <div class="chips">
-      <a class="chip gold" id="badge" target="_blank" rel="noopener"><span class="dot" id="badgeDot"></span><span>Verified by Concordium</span></a>
-      <span class="chip" id="pin"><span class="dot" id="pinDot"></span><span id="pinText">Checking on-chain mandate…</span></span>
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      <div><div style="font-size:17px;font-weight:600;line-height:22px">Cosignet</div><div class="meta" style="font-size:12px;line-height:16px">Owner console · Agent <span id="agent">…</span></div></div>
     </div>
+    <a class="chip" id="badge" target="_blank" rel="noopener"><span class="dot" id="badgeDot"></span><span>Verified by Concordium</span></a>
+    <span class="chip" id="pin"><span class="dot" id="pinDot"></span><span id="pinText">Checking your rules on chain…</span></span>
+    <button class="pill" id="lock" hidden>Unlock</button>
+    <button class="pill" id="theme" aria-label="Switch theme">Light</button>
   </header>
-  <div class="frozen-banner" role="alert"><b>Spending is frozen.</b> The agent can't pay anyone until you unfreeze.</div>
-  <div class="frozen-banner" id="chainFrozen" role="alert" style="display:none"><b>Frozen on chain.</b> Your kill switch (<code>cosignet.status</code> on the registry) is set: every verifying seller refuses this agent, even if this signer were compromised. Lift it with <b>Lift on-chain kill switch</b> below (signed in Concordium Wallet).</div>
 
-  <div class="stats">
-    <div class="stat"><label>Left today</label><b id="period">…</b><span id="periodOf"></span><div class="bar"><i id="periodBar"></i></div></div>
-    <div class="stat"><label>Left in mandate</label><b id="total">…</b><span id="totalOf"></span><div class="bar"><i id="totalBar"></i></div></div>
-    <div class="stat accent"><label>Worst-case loss</label><b id="float">…</b><span id="floatOf">agent account balance, on chain</span></div>
-    <div class="stat"><label>Mandate expires</label><b id="exp" style="font-size:20px">…</b><span id="mid"></span></div>
-  </div>
+  <div class="banner" id="localFrozen" role="alert"><b>Spending is paused.</b> This signer won't pay anyone until you resume it below.</div>
+  <div class="banner" id="chainFrozen" role="alert" style="display:none"><b>Kill switch is on.</b> Every verifying seller refuses this agent, and this signer won't sign, even if this computer were compromised. Lift it under <b>Your rules</b> (signed in Concordium Wallet).</div>
 
-  <div class="grid">
-    <section aria-labelledby="h-pending">
-      <h2 id="h-pending">Waiting for you</h2>
+  <section class="card hero" aria-label="Budget">
+    <canvas id="field" aria-hidden="true"></canvas>
+    <div class="heroIn">
+      <div style="display:flex;flex-direction:column;gap:12px;min-width:260px">
+        <div class="tag muted"><span class="px t-ok"></span>Left to spend today</div>
+        <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><span class="fig big" id="period">…</span><span class="muted" style="font-size:17px" id="periodOf"></span></div>
+        <div class="blocks" id="periodBar" aria-hidden="true"></div>
+        <div class="meta" id="periodNote">Resets at midnight UTC · counted from on-chain history</div>
+      </div>
+      <div class="stats">
+        <div class="inner stat"><div class="muted">Left in total</div><div class="fig" id="total">…</div><small id="totalOf"></small></div>
+        <div class="inner stat risk"><div>Most you can lose</div><div class="fig" id="float">…</div><small id="floatOf">agent balance, on chain</small></div>
+        <div class="inner stat"><div class="muted">Rules expire</div><div class="fig" id="exp">…</div><small id="mid"></small></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="cols">
+    <div class="stack">
+    <section class="card wide" style="padding:8px" aria-labelledby="h-pending">
+      <div class="boxhead"><h2 id="h-pending">Waiting for you</h2><span class="count" id="pendingCount" hidden></span></div>
+      <div class="lockNote" style="padding:0 12px 8px">Read-only. <button class="gLink" data-unlock>Unlock</button> to approve or decline.</div>
       <div id="pending"></div>
     </section>
-    <section aria-labelledby="h-mandate">
-      <h2 id="h-mandate">Mandate</h2>
-      <div class="tiers" id="tiers"></div>
-      <dl id="limits"></dl>
-      <div class="wallet"><span id="walletState">Wallet: checking…</span><button id="walletConnect">Connect owner account</button><button id="walletSwitch">Switch account</button></div>
-      <div class="row" style="margin-top:8px"><button id="edit">Edit mandate</button><button id="killswitch" class="danger">Kill switch on chain</button></div>
-      <div id="vaultBox" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
-        <h2 style="font-size:15px;margin-bottom:10px">Vault <small style="font:12px var(--mono);color:var(--muted)" id="vaultAddr"></small></h2>
-        <dl id="vaultdl"></dl>
-        <div class="row"><button id="vaultDeposit">Deposit</button><button id="vaultFreeze" class="danger">Freeze vault</button></div>
+
+  <section class="card act" aria-labelledby="h-activity">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px"><h2 id="h-activity" style="margin-right:auto">Activity</h2>
+      <a class="pill" href="/audit?format=csv" download>Export CSV</a><a class="pill" href="/audit?format=json" download>Export JSON</a></div>
+    <div class="tablebox"><table><thead><tr><th>Time</th><th>Purchase</th><th style="text-align:right">CCD</th><th>Result</th><th>Proof</th></tr></thead><tbody id="activity"></tbody></table></div>
+  </section>
+
+  <section class="card pausebox" aria-label="Pause">
+    <p id="pauseNote">Pausing stops this signer from paying anyone and cancels what is waiting. It takes effect at once, here on this computer.</p>
+    <button class="danger" id="freeze">Pause this signer</button>
+  </section>
+
+    </div>
+
+    <aside class="card side" style="padding:8px;display:flex;flex-direction:column;gap:8px" aria-labelledby="h-mandate">
+      <div class="boxhead" style="padding-bottom:2px"><h2 id="h-mandate" style="margin-right:auto">Your rules</h2><span class="meta" id="version"></span></div>
+      <dl class="list inner" id="limits"></dl>
+      <div class="btnrow"><button id="edit">Edit rules</button><button id="vaultDeposit" hidden>Add to reserve</button></div>
+      <div class="inner wallet">
+        <span id="walletState">Wallet: checking…</span>
+        <div class="btnrow"><button class="pill" id="walletConnect">Connect owner account</button><button class="pill" id="walletSwitch">Switch account</button></div>
       </div>
-      <div class="wmsg" id="wmsg" role="status"></div>
-      <button class="freeze danger" id="freeze" style="margin-top:8px">Freeze all spending</button>
-      <div class="owner"><input id="token" type="password" placeholder="Owner token (from .env)" aria-label="Owner token" autocomplete="off"></div>
-      <div class="msg" id="msg" role="status"></div>
-    </section>
+      <div class="inner safety">
+        <button class="dangerFill" id="killswitch">Kill switch</button>
+        <div class="muted" style="font-size:12px;line-height:18px" id="killNote">Signed in your wallet. Every seller refuses this agent, even if this computer is stolen.</div>
+        <div id="vaultBox" hidden><button class="danger" id="vaultFreeze" style="width:100%">Freeze reserve</button><div class="meta" style="font-size:12px;line-height:18px;margin-top:6px">Stops refills from the vault <span id="vaultAddr"></span>. The agent keeps only what it holds.</div></div>
+      </div>
+      <div class="wmsg" id="wmsg" role="status" style="padding:0 8px"></div>
+    </aside>
   </div>
 
-  <section style="margin-top:16px" aria-labelledby="h-activity">
-    <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><h2 id="h-activity" style="margin-right:auto">Activity</h2>
-      <a class="chip" href="/audit?format=csv" download>Export audit CSV</a><a class="chip" href="/audit?format=json" download>JSON</a></div>
-    <table><thead><tr><th>When</th><th>Resource</th><th style="text-align:right">Amount</th><th>Status</th><th>Proof / reason</th></tr></thead><tbody id="activity"></tbody></table>
-  </section>
   <dialog id="editor" aria-labelledby="h-editor">
     <form method="dialog" id="mform">
-      <h2 id="h-editor">Edit mandate</h2>
+      <h2 id="h-editor">Edit your rules</h2>
       <p class="sub">You sign the new version with your owner account in Concordium Wallet. It goes on chain under the agent's registry entry; the signer and every verifying seller follow it.</p>
       <div class="form">
         <label>Per payment (CCD)<input name="perPayment" inputmode="decimal" required></label>
@@ -146,107 +255,217 @@
         <label>Wait, then pay up to (CCD)<input name="delayMax" inputmode="decimal" required></label>
         <label>Wait time (seconds)<input name="delaySeconds" inputmode="numeric" required></label>
         <label class="check" style="align-self:end"><input type="checkbox" name="anyBadged"> Any Verified-by-Concordium seller</label>
-        <label class="wide">Allowed sellers (account addresses, one per line)<textarea name="allow" spellcheck="false"></textarea></label>
-        <label class="check wide"><input type="checkbox" name="resetBudgets"> Restart budget counting now (new issue date)</label>
+        <label class="full">Allowed sellers (account addresses, one per line)<textarea name="allow" spellcheck="false"></textarea></label>
+        <label class="check full"><input type="checkbox" name="resetBudgets"> Restart budget counting now (new issue date)</label>
       </div>
-      <div class="wmsg" id="emsg" role="status"></div>
-      <div class="row" style="margin-top:14px"><button value="cancel" formnovalidate>Cancel</button><button class="primary" id="sign" value="sign">Sign with Concordium Wallet</button></div>
+      <div class="wmsg" id="emsg" role="status" style="margin-top:12px"></div>
+      <div class="btnrow" style="margin-top:14px"><button value="cancel" formnovalidate>Cancel</button><button class="primary" id="sign" value="sign">Sign with Concordium Wallet</button></div>
     </form>
   </dialog>
-  <footer>Concordium proves who the agent is. Cosignet enforces what it may spend, and publishes the limits on chain.</footer>
+
+  <dialog id="reserveDlg" aria-labelledby="h-reserve">
+    <form method="dialog" id="rform">
+      <h2 id="h-reserve">Add to reserve</h2>
+      <p class="sub">The reserve is your vault contract. It refills the agent up to one day's budget and never more. You sign the deposit in Concordium Wallet.</p>
+      <div class="form"><label class="full">Amount (CCD)<input name="amount" inputmode="decimal" placeholder="e.g. 20" required></label></div>
+      <div class="wmsg" id="rmsg" role="status" style="margin-top:12px"></div>
+      <div class="btnrow" style="margin-top:14px"><button value="cancel" formnovalidate>Cancel</button><button class="primary" id="rsign" value="sign">Add with Concordium Wallet</button></div>
+    </form>
+  </dialog>
+
+  <footer><span style="display:inline-flex;align-items:center;gap:8px"><span class="dot ok" id="liveDot"></span><span id="live">Signer online on this computer · Concordium testnet</span></span>
+    <span>Concordium proves who the agent is. Cosignet enforces what it may spend.</span></footer>
 </main>
+<canvas id="pour" aria-hidden="true"></canvas>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
 const $ = (id) => document.getElementById(id);
-const ccd = (m) => (Number(m) / 1e6).toLocaleString("en", { maximumFractionDigits: 6 }) + " CCD";
+const num = (m) => (Number(m) / 1e6).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+const ccd = (m) => num(m) + " CCD";
 const short = (a) => a ? a.slice(0, 6) + "…" + a.slice(-4) : "";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-$("token").value = sessionStorage.getItem("cosignetToken") ?? "";
-$("token").addEventListener("input", (e) => sessionStorage.setItem("cosignetToken", e.target.value));
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// "/reports/weather" → "Weather report": product words instead of raw HTTP paths
+function purchase(url) {
+  try {
+    const u = new URL(url), p = u.pathname.split("/").filter(Boolean).map((x) => decodeURIComponent(x).replace(/[-_]+/g, " "));
+    const last = p.at(-1) ?? u.host, parent = p.at(-2)?.replace(/s$/, "");
+    return { what: cap(last) + (parent ? " " + parent : "") };
+  } catch { return { what: String(url) }; }
+}
+const STATUS = { paid: ["Paid", "good"], pending: ["Waiting", "warn"], releasing: ["Paying", "warn"], unsettled: ["Checking chain", "warn"], denied: ["Blocked", "warn"], cancelled: ["Declined", ""], failed: ["Failed", ""] };
+const reason = (r) => cap(String(r ?? "").replaceAll("_", " "));
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-async function owner(path) {
-  $("msg").textContent = "";
-  const r = await fetch("/owner/" + path, { method: "POST", headers: { "x-owner-token": $("token").value } });
-  if (!r.ok) $("msg").textContent = r.status === 401 ? "Owner token required — paste it from .env." : (await r.json()).error;
+// ── Results: one toast at the bottom of the screen, always visible ──
+let toastTimer;
+function toast(text, kind = "", ms = 6000) {
+  const t = $("toast"); t.className = "on " + kind; t.innerHTML = text;
+  clearTimeout(toastTimer); if (ms) toastTimer = setTimeout(() => t.classList.remove("on"), ms);
+}
+// A button shows it's working and can't be pressed twice; it gets its label back whatever happens.
+async function busy(btn, label, fn) {
+  if (!btn || btn.disabled) return;
+  const was = btn.textContent; btn.disabled = true; btn.textContent = label;
+  try { return await fn(); } finally { btn.disabled = false; if (btn.textContent === label) btn.textContent = was; if (cur) render(cur); }
+}
+
+// ── Owner session: opened by a wallet signature or the signer's one-time link, kept for 12 hours ──
+const SESSION_KEY = "cosignetSession";
+function session() {
+  try { const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null"); return s && Date.parse(s.expiresAt) > Date.now() ? s : null; } catch { return null; }
+}
+function setSession(s) { s ? localStorage.setItem(SESSION_KEY, JSON.stringify(s)) : localStorage.removeItem(SESSION_KEY); paintLock(); }
+// Today: "22:51". Earlier: "2 Dec 22:51", so an old row never looks like it just happened.
+function when(ms) {
+  const d = new Date(ms), t = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " " + t;
+}
+const until = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function paintLock() {
+  const s = session();
+  document.body.classList.toggle("locked", !s);
+  $("lock").textContent = s ? "Lock" : "Unlock";
+  $("lock").title = s ? "Owner actions unlocked until " + until(s.expiresAt) : "Unlock owner actions";
+}
+
+const DONE = { approve: "Approved: the payment went to the seller.", cancel: "Declined: nothing was paid.", freeze: "Signer paused: it won't pay anyone until you resume it.", unfreeze: "Spending resumed." };
+// The console on this computer unlocks itself; the wallet / one-time link unlock stays as a fallback.
+async function localUnlock() {
+  const r = await post("/owner/local").catch(() => ({ ok: false }));
+  if (r.ok) setSession(r.j);
+  return r.ok;
+}
+async function owner(path, btn) {
+  let s = session(); const act = path.split("/")[0];
+  if (!s && (await localUnlock())) s = session();
+  if (!s) { toast("Unlock owner actions first, then try again."); return showGate("unlock"); }
+  await busy(btn, act === "approve" ? "Paying…" : act === "cancel" ? "Declining…" : "Working…", async () => {
+    let r, j = {};
+    try { r = await fetch("/owner/" + path, { method: "POST", headers: { "x-owner-token": s.token } }); j = await r.json().catch(() => ({})); }
+    catch { return toast("Can't reach the signer on this computer.", "bad"); }
+    if (r.status === 401) { setSession(null); await localUnlock(); return toast(session() ? "The signer restarted. Press the button again." : "Your unlock has expired. Unlock again to continue.", "bad"); }
+    if (!r.ok) return toast(r.status === 404 ? "That payment isn't waiting any more." : esc(j.error ?? "Something went wrong."), "bad");
+    if (act === "approve" && j.status !== "paid") toast("Approved, but the payment didn't go through: " + esc(reason(j.reason ?? j.status)) + ".", "bad");
+    else toast(DONE[act] + (j.explorer ? ` <a href="${esc(j.explorer)}" target="_blank" rel="noopener">View on explorer ↗</a>` : ""), "ok");
+  });
   refresh();
 }
 let frozen = false;
-$("freeze").onclick = () => owner(frozen ? "unfreeze" : "freeze");
-document.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) owner(`${b.dataset.act}/${b.dataset.id}`); });
+$("freeze").onclick = (e) => owner(frozen ? "unfreeze" : "freeze", e.currentTarget);
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]"); if (b) return owner(`${b.dataset.act}/${b.dataset.id}`, b);
+  if (e.target.closest("[data-unlock]")) showGate("unlock");
+});
+
+const html = {}; // only touch the DOM when the markup changed, so focus and hover survive the 1.5 s refresh
+function put(id, h) { if (html[id] !== h) { html[id] = h; $(id).innerHTML = h; } }
+const blocks = (n, on) => Array.from({ length: n }, (_, i) => `<i${i < on ? ' class="on"' : ""}></i>`).join("");
 
 function render(s) {
   frozen = s.frozen;
   document.body.classList.toggle("frozen", s.frozen);
-  $("freeze").textContent = s.frozen ? "Unfreeze spending" : "Freeze all spending";
-  $("freeze").className = "freeze " + (s.frozen ? "primary" : "danger");
-  $("agent").textContent = short(s.agent);
-  $("badge").href = "https://agent-registry-mcp.concordium.com/v1/check-badge/" + s.badge + "?network=testnet";
-  $("badge").lastElementChild.textContent = "Verified by Concordium · " + s.badge;
+  if (!$("freeze").disabled) { $("freeze").textContent = s.frozen ? "Resume spending" : "Pause this signer"; $("freeze").className = s.frozen ? "primary" : "danger"; }
+  $("pauseNote").textContent = s.frozen ? "This signer is paused: it pays nobody. Resume when you're ready; your on-chain rules apply again at once."
+    : "Pausing stops this signer from paying anyone and cancels what is waiting. It takes effect at once, here on this computer.";
+  $("agent").textContent = "#" + (s.tokenId ?? "") + " · " + short(s.agent);
+  $("badge").href = "https://agent-registry-mcp.concordium.com/v1/check-badge/" + s.badge + "?network=" + encodeURIComponent(s.network?.name ?? "testnet");
   $("badgeDot").className = "dot ok";
   const pinOk = s.mandateOnChain;
   $("pinDot").className = "dot " + (pinOk ? "ok" : pinOk === false ? "bad" : "");
-  $("pinText").textContent = pinOk ? "Enforcing on-chain mandate v" + s.mandateDoc.version : pinOk === false ? "No usable on-chain mandate (" + (s.mandateProblem ?? "unreadable").replaceAll("_", " ") + ") — signer refuses" : "Checking on-chain mandate…";
+  $("pinText").textContent = pinOk ? "Rules v" + s.mandateDoc.version + " on chain" : pinOk === false ? "No usable rules on chain (" + (s.mandateProblem ?? "unreadable").replaceAll("_", " ") + "): signer refuses" : "Checking your rules on chain…";
   $("pin").className = "chip" + (pinOk === false ? " bad" : "");
   $("chainFrozen").style.display = s.frozenOnChain ? "block" : "none";
-  $("killswitch").textContent = s.frozenOnChain ? "Lift on-chain kill switch" : "Kill switch on chain";
-  $("killswitch").className = s.frozenOnChain ? "primary" : "danger";
+  if (!$("killswitch").disabled) { $("killswitch").textContent = s.frozenOnChain ? "Lift kill switch" : "Kill switch"; $("killswitch").className = s.frozenOnChain ? "primary" : "dangerFill"; }
+  $("killNote").textContent = s.frozenOnChain ? "The kill switch is on: every seller refuses this agent. Lifting it is signed in your wallet." : "Signed in your wallet. Every seller refuses this agent, even if this computer is stolen.";
+  fieldFrozen = s.frozen || !!s.frozenOnChain;
   cur = s;
   paintWallet();
 
   const L = s.limits, T = s.tiers;
-  $("period").textContent = ccd(s.periodRemaining); $("periodOf").textContent = "of " + ccd(L.perPeriod) + " per day";
-  $("periodBar").style.width = (100 * Number(s.periodRemaining) / Number(L.perPeriod)) + "%";
-  $("total").textContent = ccd(s.totalRemaining); $("totalOf").textContent = "of " + ccd(L.total);
-  $("totalBar").style.width = (100 * Number(s.totalRemaining) / Number(L.total)) + "%";
+  const left = Number(s.periodRemaining), per = Number(L.perPeriod);
+  $("period").textContent = num(s.periodRemaining); $("periodOf").textContent = "of " + ccd(L.perPeriod);
+  put("periodBar", blocks(20, Math.round(20 * Math.max(0, left) / per)));
+  $("total").textContent = num(s.totalRemaining); $("totalOf").textContent = "of " + ccd(L.total);
   // Worst case on chain: what the agent account holds now + what the vault may still send it this period.
   const V = s.vault, vaultLeft = V && !V.frozen ? Math.min(Number(V.limits.per_period) - Number(V.sent_this_period), Number(V.balance)) : 0;
-  $("float").textContent = s.agentBalance ? ccd(Number(s.agentBalance) + Math.max(0, vaultLeft)) : "…";
-  $("floatOf").textContent = V ? "agent float " + (s.agentBalance ? ccd(s.agentBalance) : "…") + " + vault allowance left today " + ccd(Math.max(0, vaultLeft)) + ", on chain" : "agent account balance, on chain";
-  $("vaultBox").style.display = V ? "block" : "none";
+  $("float").textContent = s.agentBalance ? num(Number(s.agentBalance) + Math.max(0, vaultLeft)) : "…";
+  $("floatOf").textContent = V ? "agent balance " + (s.agentBalance ? ccd(s.agentBalance) : "…") + " + reserve it may still get today " + ccd(Math.max(0, vaultLeft)) : "agent balance, on chain";
+  $("vaultBox").hidden = $("vaultDeposit").hidden = !V;
   if (V) {
     $("vaultAddr").textContent = V.address;
-    $("vaultdl").innerHTML = `<dt>Holds</dt><dd>${ccd(V.balance)}</dd><dt>Sent to agent today</dt><dd>${ccd(V.sent_this_period)} of ${ccd(V.limits.per_period)}</dd><dt>Refills</dt><dd>${V.frozen ? "frozen" : "on"}</dd>`;
-    $("vaultFreeze").textContent = V.frozen ? "Unfreeze vault" : "Freeze vault";
-    $("vaultFreeze").className = V.frozen ? "primary" : "danger";
+    if (!$("vaultFreeze").disabled) { $("vaultFreeze").textContent = V.frozen ? "Resume reserve refills" : "Freeze reserve"; $("vaultFreeze").className = V.frozen ? "primary" : "danger"; }
   }
-  $("exp").textContent = new Date(s.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) + " UTC";
-  $("mid").textContent = s.mandate + " · " + s.mandateHash.slice(0, 10) + "…";
+  const days = Math.max(0, Math.ceil((Date.parse(s.expiresAt) - Date.now()) / 864e5));
+  $("exp").textContent = days + (days === 1 ? " day" : " days");
+  $("mid").textContent = new Date(s.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  $("version").textContent = "Version " + s.mandateDoc.version;
 
-  $("tiers").innerHTML =
-    `<div class="t-ok">instant<b>≤ ${ccd(T.instantMax)}</b></div>` +
-    `<div class="t-warn">wait ${T.delaySeconds}s<b>≤ ${ccd(T.delayMax)}</b></div>` +
-    `<div class="t-gold">your OK<b>≤ ${ccd(L.perPayment)}</b></div>` +
-    `<div class="t-bad">refused<b>&gt; ${ccd(L.perPayment)}</b></div>`;
-  $("limits").innerHTML =
-    `<dt>Per payment</dt><dd>${ccd(L.perPayment)}</dd><dt>Per day</dt><dd>${ccd(L.perPeriod)}</dd><dt>Total</dt><dd>${ccd(L.total)}</dd>` +
-    `<dt>Payees</dt><dd>${s.payees.allow.map(short).map(esc).join(", ") || "—"}${s.payees.anyBadged ? " + any badged" : ""}</dd>`;
+  put("limits",
+    `<dt>Pays at once</dt><dd>up to ${ccd(T.instantMax)}</dd>` +
+    `<dt>Waits ${T.delaySeconds} seconds</dt><dd>up to ${ccd(T.delayMax)}</dd>` +
+    `<dt>Asks you</dt><dd>up to ${ccd(L.perPayment)}</dd>` +
+    `<dt>Per day</dt><dd>${ccd(L.perPeriod)}</dd><dt>In total</dt><dd>${ccd(L.total)}</dd>` +
+    `<dt>Pays only</dt><dd>${[...(s.payees.anyBadged ? ["verified sellers"] : []), ...s.payees.allow.map(short).map(esc)].join(" + ") || "nobody"}</dd>` +
+    (V ? `<dt>Reserve</dt><dd>${ccd(V.balance)} in vault${V.frozen ? " (frozen)" : ""}</dd>` : ""));
 
-  const now = Date.now() / 1000;
-  $("pending").innerHTML = s.pending.length ? s.pending.map((e) => `
-    <div class="pending">
-      <div class="what"><div>${esc(new URL(e.url).pathname)}</div>
-        <small>${e.releaseAt ? `pays automatically in ${Math.max(0, Math.round(e.releaseAt - now))}s unless you cancel` : "needs your approval"} · to ${esc(short(e.payee))}</small></div>
-      <span class="amt">${ccd(e.amount)}</span>
-      ${e.releaseAt ? "" : `<button class="primary" data-act="approve" data-id="${esc(e.id)}">Approve</button>`}
-      <button class="danger" data-act="cancel" data-id="${esc(e.id)}">Cancel</button>
-    </div>`).join("") : `<p class="empty">Nothing waiting. Payments above ${ccd(T.instantMax)} show up here.</p>`;
+  $("pendingCount").hidden = !s.pending.length; $("pendingCount").textContent = s.pending.length;
+  put("pending", s.pending.length ? s.pending.map((e) => {
+    const p = purchase(e.url), ask = !e.releaseAt;
+    return `<article class="inner pend${ask ? " ask" : ""}">
+      <div class="tag ${ask ? "t-ok" : "t-bad"}"><span class="px"></span>${ask ? "Needs your approval" : "Pays automatically unless you stop it"}</div>
+      <div class="pendTop"><b>${esc(p.what)}</b><span class="fig" style="font-size:36px">${ccd(e.amount)}</span></div>
+      <div class="meta">Seller ${esc(short(e.payee))}${ask ? ` · above your ${ccd(T.delayMax)} auto-pay limit` : ""}</div>
+      ${ask ? "" : `<div class="cd"><div class="blocks" data-cd="${esc(e.releaseAt)}" data-len="${esc(T.delaySeconds)}"></div><span class="t-bad" style="font-size:13px;font-variant-numeric:tabular-nums" data-left="${esc(e.releaseAt)}"></span></div>`}
+      <div class="btnrow" style="max-width:360px">${ask ? `<button class="primary" data-act="approve" data-id="${esc(e.id)}">Approve</button><button data-act="cancel" data-id="${esc(e.id)}">Decline</button>`
+        : `<button class="danger" data-act="cancel" data-id="${esc(e.id)}">Stop this payment</button>`}</div>
+    </article>`;
+  }).join("") : `<p class="empty">Nothing waiting. Payments above ${ccd(T.instantMax)} show up here.</p>`);
+  tick();
 
-  $("activity").innerHTML = s.recent.map((e) => `<tr>
-    <td>${new Date(e.at * 1000).toLocaleTimeString("en-GB")}</td>
-    <td>${esc(new URL(e.url).pathname)}</td>
-    <td class="num">${ccd(e.amount)}</td>
-    <td><span class="status s-${esc(e.status)}">${esc(e.status)}</span></td>
-    <td>${e.explorer ? `<a href="${esc(e.explorer)}" target="_blank" rel="noopener">CCDExplorer ↗</a>` : esc((e.reason ?? "").replaceAll("_", " "))}</td>
-  </tr>`).join("") || `<tr><td colspan="5" class="empty">No activity yet.</td></tr>`;
+  put("activity", s.recent.map((e) => {
+    const p = purchase(e.url), [label, tone] = STATUS[e.status] ?? [cap(e.status), ""];
+    return `<tr>
+    <td class="meta" style="width:96px">${when(e.at * 1000)}</td>
+    <td>${esc(p.what)}<small>Seller ${esc(short(e.payee))}</small></td>
+    <td class="num fig">${num(e.amount)}</td>
+    <td><span class="st ${tone}">${esc(label)}</span></td>
+    <td class="meta" style="font-size:13px">${e.explorer ? `<a href="${esc(e.explorer)}" target="_blank" rel="noopener">View on explorer ↗</a>` : esc(e.reason ? reason(e.reason) : "—")}</td>
+  </tr>`;
+  }).join("") || `<tr><td colspan="5" class="empty">No payments yet. When your agent buys something, it shows here with its chain proof.</td></tr>`);
 }
+
+// Countdowns update on their own, without re-rendering the cards around them.
+function tick() {
+  const now = Date.now() / 1000;
+  document.querySelectorAll("[data-cd]").forEach((el) => {
+    const len = Number(el.dataset.len) || 1, left = Math.max(0, Number(el.dataset.cd) - now);
+    const h = blocks(20, Math.round(20 * (1 - left / len)));
+    if (el.innerHTML !== h) el.innerHTML = h;
+  });
+  document.querySelectorAll("[data-left]").forEach((el) => {
+    const left = Math.max(0, Math.round(Number(el.dataset.left) - now));
+    el.textContent = "Pays in " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  });
+}
+setInterval(tick, 250);
 
 // ── Owner actions signed in Concordium Wallet (browser extension) ──────────────────────────────
 // The signer prepares an unsigned registry update; the wallet shows it and the owner signs it.
 let cur = null;
-const TESTNET_GENESIS = "4221332d34e1694168c2a0c0b3fd0f27";
-const micro = (v) => { const t = String(v).trim(); if (!/^\d+(\.\d{1,6})?$/.test(t)) throw new Error("amounts must be CCD numbers, e.g. 2.5"); const [i, f = ""] = t.split("."); return (BigInt(i) * 1000000n + BigInt(f.padEnd(6, "0"))).toString(); };
+const micro = (v) => { const t = String(v).trim(); if (!/^\d+(\.\d{1,6})?$/.test(t)) throw new Error("Amounts are numbers in CCD, for example 2.5."); const [i, f = ""] = t.split("."); return (BigInt(i) * 1000000n + BigInt(f.padEnd(6, "0"))).toString(); };
 const toCcd = (m) => String(Number(m) / 1e6);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function say(el, text, kind = "") { el.className = "wmsg " + kind; el.innerHTML = text; }
+const within = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error("timeout"); })]);
+// Wallet errors in words a person can act on.
+function walletError(e) {
+  const m = String(e?.message ?? e ?? "");
+  if (/whitelist|allowlist|not connected/i.test(m)) return "Concordium Wallet hasn't connected this page. Try again and approve the connection in the wallet window.";
+  if (/reject|denied|declin|cancel/i.test(m)) return "You declined in the wallet. Nothing changed.";
+  if (m === "timeout") return "Concordium Wallet didn't answer. Click the wallet icon in your browser bar to see if it's waiting for you, then try again.";
+  return m || "Something went wrong in the wallet.";
+}
 
 async function sdk() {
   if (!window.concordiumSDK) await new Promise((ok, fail) => {
@@ -276,10 +495,10 @@ async function walletWatch() {
 }
 function paintWallet() {
   const o = cur?.owner, isOwner = !!walletAcct && walletAcct === o;
-  $("walletState").innerHTML = !window.concordium ? `<b class="t-bad">Concordium Wallet not found</b>`
-    : !walletAcct ? `Wallet: the owner account ${esc(short(cur?.owner))} isn't connected to this page`
-    : isOwner ? `Wallet: <b class="t-ok">${esc(short(walletAcct))} ✓ owner</b>`
-    : `Wallet: <b class="t-bad">${esc(short(walletAcct))}</b> is not the owner ${esc(short(o))}`;
+  $("walletState").innerHTML = !window.concordium ? `<b class="t-bad">Concordium Wallet not found in this browser</b>`
+    : !walletAcct ? `<span class="muted">Your owner account ${esc(short(cur?.owner))} isn't connected to this page</span>`
+    : isOwner ? `<span class="t-ok">Wallet connected: ${esc(short(walletAcct))}, the owner</span>`
+    : `<b class="t-bad">${esc(short(walletAcct))}</b> <span class="muted">is not the owner ${esc(short(o))}</span>`;
   $("walletConnect").hidden = isOwner;
   // connect() can stay pending after the wallet has connected the account: the poll noticing it is the answer.
   if (isOwner && $("wmsg").textContent.startsWith("Waiting for Concordium Wallet")) say($("wmsg"), "Owner account connected.", "ok");
@@ -295,26 +514,45 @@ $("walletConnect").onclick = async () => {
   say($("wmsg"), walletAcct === o ? "" : `Select the owner account <b>${esc(short(o))}</b> in Concordium Wallet, then press <b>Connect owner account</b> again.`, walletAcct === o ? "" : "bad");
 };
 $("walletSwitch").onclick = () => say($("wmsg"), `A web page can't disconnect Concordium Wallet. To switch: open the wallet, select the owner account <b>${esc(short(cur?.owner))}</b>, ` +
-  `then press <b>Connect owner account</b> here — no reload needed. To drop a wrong account for good, remove <b>${esc(location.host)}</b> from that account's connected sites in the wallet.`);
+  `then press <b>Connect owner account</b> here, no reload needed. To drop a wrong account for good, remove <b>${esc(location.host)}</b> from that account's connected sites in the wallet.`);
+
+// Before anything is signed: wallet present, owner account connected to this page, wallet on the signer's network.
+// connect() may never answer even after it connected the account, so the selected-account poll decides.
+async function ensureOwner(el) {
+  const w = await wallet(), o = cur?.owner;
+  if (!w) throw new Error("Concordium Wallet isn't installed in this browser. Add the extension, or unlock with the signer's one-time link.");
+  if (!o) throw new Error("Still reading the owner account from the chain. Try again in a moment.");
+  // Always ask: it answers at once when this page is connected, and opens the wallet's connect window when it isn't.
+  el && say(el, "Checking Concordium Wallet…");
+  let a = (await within(w.requestAccounts?.() ?? Promise.resolve([]), 120_000).catch(() => [])) ?? [];
+  if (!a.includes(o)) {
+    // The page is connected with another account. connect() connects whichever account is selected in the wallet,
+    // so we keep offering it while the owner switches accounts there, and carry on as soon as the owner shows up.
+    let pending = false;
+    for (const t0 = Date.now(); Date.now() - t0 < 120_000 && !a.includes(o); await sleep(1500)) {
+      const using = a[0] ?? walletAcct;
+      el && say(el, `<b>Switch to your owner account in the wallet</b>${using && using !== o ? ` (it's using ${esc(short(using))} now)` : ""}:<ol>
+        <li>Click the <b>Concordium Wallet</b> icon in your browser's toolbar (top right; it may be under the puzzle-piece icon).</li>
+        <li>Select the account <b>${esc(short(o))}</b> at the top of the wallet.</li>
+        <li>Click the <b>globe icon</b> at the top right of the wallet and connect this page for that account. If it can't, remove this page there, then press Unlock again: the wallet will ask which account to connect.</li></ol>This page continues by itself as soon as the owner account is connected.`, "step");
+      if (!pending) { pending = true; within(w.connect(), 20_000).catch(() => {}).finally(() => { pending = false; }); }
+      a = (await within(w.requestAccounts(), 2500).catch(() => a)) ?? a;
+    }
+  }
+  walletAcct = a.includes(o) ? o : a[0];
+  paintWallet();
+  if (walletAcct !== o) throw new Error(walletAcct ? `Concordium Wallet is still using ${short(walletAcct)}. Switch to your owner account ${short(o)} in the wallet and try again.`
+    : `Your owner account ${short(o)} isn't connected. Open Concordium Wallet, select it and try again.`);
+  const want = cur.network?.caip2?.split(":")[1], chain = await within(w.getSelectedChain?.() ?? Promise.resolve(undefined), 5000).catch(() => undefined);
+  if (want && chain && !chain.startsWith(want)) throw new Error(`Concordium Wallet is on another network. Switch it to ${cur.network.label} and try again.`);
+  return w;
+}
 
 // Ask the wallet to sign + submit an unsigned update from the signer, as the owner account.
-async function walletSend(b) {
-  const S = await sdk();
-  for (let i = 0; i < 20 && !window.concordium; i++) await sleep(100);
-  const w = window.concordium;
-  if (!w) throw new Error("Concordium Wallet extension not found in this browser.");
-  let accounts = (await w.requestAccounts?.().catch(() => [])) ?? [];
-  // A site can be allowlisted with no account attached (requestAccounts → []). connect() then asks the wallet
-  // to connect the account currently selected in it, so: select the owner account in the wallet, click again.
-  if (!accounts.includes(b.sender)) { const a = await w.connect?.().catch(() => undefined); if (a) accounts = [...accounts, a]; }
-  if (!accounts.includes(b.sender)) { const a = await w.getMostRecentlySelectedAccount?.().catch(() => undefined); if (a) accounts = [...accounts, a]; }
-  const chain = await w.getSelectedChain?.();
-  if (chain && !chain.startsWith(TESTNET_GENESIS)) throw new Error("Switch Concordium Wallet to testnet.");
-  // A page can't disconnect accounts: which accounts this site sees is managed inside the wallet.
-  if (!accounts.includes(b.sender)) throw new Error("Concordium Wallet connected " + (accounts.map(short).join(", ") || "no account") +
-    " to this page, not the owner account " + short(b.sender) + ". In the wallet, select the owner account and connect it to " + location.host +
-    " (or remove " + location.host + " from the wallet's connected sites), then press Connect owner account.");
-  walletAcct = b.sender; paintWallet();
+async function walletSend(b, el) {
+  const S = await sdk(), w = await ensureOwner(el);
+  if (b.sender !== walletAcct) throw new Error("This change must be signed by the owner account " + short(b.sender) + ".");
+  el && say(el, "Confirm in Concordium Wallet. If no window opened, click the wallet icon in your browser bar.");
   const n = b.parameterHex.length / 2; // raw parameter bytes, passed through unchanged via a ByteArray(n) type schema
   const schema = btoa(String.fromCharCode(0x1e, n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255));
   return w.sendTransaction(b.sender, S.AccountTransactionType.Update, {
@@ -324,55 +562,58 @@ async function walletSend(b) {
 }
 
 async function build(kind, body) {
-  const r = await fetch("/chain/build/" + kind, { method: "POST", body: JSON.stringify(body) });
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error);
+  let r; try { r = await fetch("/chain/build/" + kind, { method: "POST", body: JSON.stringify(body) }); } catch { throw new Error("Can't reach the signer on this computer."); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? "The signer couldn't prepare this change.");
   return j;
 }
 
 // After submitting: keep asking the signer to re-read the chain until it shows the change.
 async function untilOnChain(el, tx, done, what) {
-  const link = `<a href="https://ccdexplorer.io/testnet/transactions/${esc(tx)}" target="_blank" rel="noopener">transaction ↗</a>`;
-  say(el, `Submitted (${link}). Waiting for finalization…`);
+  const link = `<a href="${esc(cur?.network?.explorer ?? "https://ccdexplorer.io/testnet")}/transaction/${esc(tx)}" target="_blank" rel="noopener">transaction ↗</a>`;
+  say(el, `Sent (${link}). Waiting for the chain to confirm it…`);
   for (let i = 0; i < 30; i++) {
     await sleep(3000);
-    const s = await (await fetch("/chain/refresh", { method: "POST" })).json().catch(() => null);
-    if (s && done(s)) { render(s); return say(el, `${what} — on chain (${link}).`, "ok"); }
+    const s = await fetch("/chain/refresh", { method: "POST" }).then((r) => r.json()).catch(() => null);
+    if (s && done(s)) { render(s); say(el, ""); return toast(`${what}. Confirmed on chain (${link}).`, "ok", 9000); }
   }
-  say(el, `Submitted (${link}), not visible yet — the signer picks it up within 15 s once final.`);
+  say(el, `Sent (${link}). Not confirmed yet; this page updates by itself once it is.`);
 }
 
-$("killswitch").onclick = async () => {
+// One path for every wallet-signed change: prepare → check owner + network → sign → wait for the chain.
+async function chainAction(btn, kind, body, done, what, el = $("wmsg")) {
+  await busy(btn, "Working…", async () => {
+    try {
+      say(el, "Preparing…");
+      const b = await build(kind, body);
+      await untilOnChain(el, await walletSend(b, el), done, what);
+    } catch (e) { const m = walletError(e); say(el, esc(m), "bad"); toast(esc(m), "bad"); }
+  });
+}
+$("killswitch").onclick = (e) => {
   const want = !cur?.frozenOnChain;
-  const el = $("wmsg");
-  try {
-    say(el, "Preparing the registry update…");
-    const b = await build("status", { frozen: want });
-    say(el, "Confirm in Concordium Wallet…");
-    const tx = await walletSend(b);
-    await untilOnChain(el, tx, (s) => s.frozenOnChain === want, want ? "Kill switch set: every verifying seller refuses this agent" : "Kill switch lifted");
-  } catch (e) { say(el, esc(e.message ?? e), "bad"); }
+  chainAction(e.currentTarget, "status", { frozen: want }, (s) => s.frozenOnChain === want, want ? "Kill switch is on: every verifying seller refuses this agent" : "Kill switch lifted");
 };
-
-async function vaultAction(body, done, what) {
-  const el = $("wmsg");
-  try {
-    say(el, "Preparing the vault transaction…");
-    const b = await build("vault", body);
-    say(el, "Confirm in Concordium Wallet…");
-    await untilOnChain(el, await walletSend(b), done, what);
-  } catch (e) { say(el, esc(e.message ?? e), "bad"); }
-}
-$("vaultFreeze").onclick = () => {
+$("vaultFreeze").onclick = (e) => {
   const want = !cur?.vault?.frozen;
-  vaultAction({ action: want ? "freeze" : "unfreeze" }, (s) => s.vault?.frozen === want, want ? "Vault frozen: no more refills to the agent" : "Vault refills resumed");
+  chainAction(e.currentTarget, "vault", { action: want ? "freeze" : "unfreeze" }, (s) => s.vault?.frozen === want, want ? "Reserve frozen: no more refills to the agent" : "Reserve refills resumed");
 };
-$("vaultDeposit").onclick = () => {
-  const v = prompt("Deposit how many CCD into the vault?"); if (!v) return;
-  let m; try { m = micro(v); } catch (e) { return say($("wmsg"), esc(e.message), "bad"); }
+$("vaultDeposit").onclick = () => { $("rform").reset(); say($("rmsg"), ""); $("reserveDlg").showModal(); };
+$("rform").addEventListener("submit", async (ev) => {
+  if (ev.submitter?.value !== "sign") return; // Cancel closes the dialog
+  ev.preventDefault();
+  let m; try { m = micro($("rform").elements.amount.value); if (m === "0") throw new Error("Enter an amount above 0."); } catch (e) { return say($("rmsg"), esc(e.message), "bad"); }
   const before = BigInt(cur?.vault?.balance ?? 0);
-  vaultAction({ action: "deposit", microCcd: m }, (s) => BigInt(s.vault?.balance ?? 0) >= before + BigInt(m), "Deposited " + ccd(m) + " into the vault");
-};
+  await busy($("rsign"), "Working…", async () => {
+    try {
+      say($("rmsg"), "Preparing…");
+      const b = await build("vault", { action: "deposit", microCcd: m });
+      const tx = await walletSend(b, $("rmsg"));
+      $("reserveDlg").close();
+      await untilOnChain($("wmsg"), tx, (s) => BigInt(s.vault?.balance ?? 0) >= before + BigInt(m), "Added " + ccd(m) + " to the reserve");
+    } catch (e) { say($("rmsg"), esc(walletError(e)), "bad"); }
+  });
+});
 
 $("edit").onclick = () => {
   const m = cur?.mandateDoc; if (!m) return;
@@ -396,18 +637,232 @@ $("mform").addEventListener("submit", async (ev) => {
       payees: { allow: f.allow.value.split(/\s+/).filter(Boolean), anyBadged: f.anyBadged.checked },
       expiresAt: f.expiresAt.value + "T23:59:59Z", resetBudgets: f.resetBudgets.checked,
     });
-    say(el, `Mandate v${b.mandate.version} checked by the registry (dry run). Confirm in Concordium Wallet…`);
-    const tx = await walletSend(b);
+    say(el, `Rules v${b.mandate.version} passed the registry's check.`);
+    const tx = await walletSend(b, el);
     $("editor").close();
-    await untilOnChain($("wmsg"), tx, (s) => s.mandateHash === b.mandateHash, `Mandate v${b.mandate.version} is live — the signer enforces it`);
-  } catch (e) { say(el, esc(e.message ?? e), "bad"); }
+    await untilOnChain($("wmsg"), tx, (s) => s.mandateHash === b.mandateHash, `Rules v${b.mandate.version} are live: the signer enforces them`);
+  } catch (e) { say(el, esc(walletError(e)), "bad"); }
   finally { $("sign").disabled = false; }
 });
 
 async function refresh() {
-  try { render(await (await fetch("/status")).json()); } catch { $("msg").textContent = "Cosignet daemon unreachable."; }
+  try {
+    render(await (await fetch("/status")).json());
+    $("liveDot").className = "dot ok"; $("live").textContent = "Signer online on this computer · " + (cur?.network?.label ?? "Concordium");
+    $("gLiveDot").className = "dot ok"; $("gLive").textContent = "Signer online on this computer";
+    $("gAgent").hidden = false; $("gAgent").innerHTML = `<span class="dot ok"></span>Agent ${esc($("agent").textContent.split(" ·")[0])} · Verified by Concordium`;
+  } catch {
+    $("gLiveDot").className = "dot bad"; $("gLive").textContent = "Signer not running on this computer";
+    $("liveDot").className = "dot bad"; $("live").textContent = "Can't reach the signer on this computer. Numbers above may be stale; on-chain limits still hold.";
+  }
 }
 refresh(); setInterval(refresh, 1500); walletWatch();
+
+// ── Look: lava lamp in the background, pixel flow field in the hero, pixel-pour theme switch ──
+let fieldFrozen = false;
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+// Lava lamp: wax blobs rise and sink on slow cycles, merge where they meet (metaball field) and mix their colours.
+const WAX = [[47,123,255],[255,122,92],[255,92,170],[132,94,255],[56,198,255],[255,170,110],[30,84,230],[214,90,255]];
+const lava = WAX.map((c, i) => ({ c, r: 0.048 + (i % 3) * 0.016, x0: 0.08 + ((i * 0.37) % 1) * 0.84, per: 26 + i * 5.3, ph: i * 2.1}));
+// warm pool at the bottom and a cooler one at the top, like wax resting at both ends of a lamp
+const pools = [{ c: [255,110,120], r: 0.15, x: 0.28, y: 1.13 }, { c: [255,150,90], r: 0.12, x: 0.8, y: 1.11 }, { c: [60,110,255], r: 0.11, x: 0.6, y: -0.09 }];
+let lavaImg = null;
+function drawLava(t) {
+  const c = $("lava"), W = 132, H = Math.max(40, Math.round(W * c.clientHeight / Math.max(1, c.clientWidth)));
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; lavaImg = null; }
+  const g = c.getContext("2d"), asp = H / W;
+  lavaImg ??= g.createImageData(W, H);
+  const d = lavaImg.data, balls = [];
+  for (const b of lava) {
+    const s = Math.sin((t / b.per) * Math.PI * 2 + b.ph); // -1 bottom … 1 top; eased so blobs linger at the ends
+    const y = 0.5 - 0.62 * Math.sign(s) * Math.pow(Math.abs(s), 0.7);
+    const x = b.x0 + 0.05 * Math.sin(t * 0.07 + b.ph * 1.3);
+    const r = b.r * (1 + 0.12 * Math.sin(t * 0.21 + b.ph));
+    balls.push({ c: b.c, r2: r * r, x, y: y * asp, sy: 1 - 0.18 * Math.abs(Math.cos((t / b.per) * Math.PI * 2 + b.ph)) });
+  }
+  for (const p of pools) balls.push({ c: p.c, r2: p.r * p.r, x: p.x + 0.04 * Math.sin(t * 0.05 + p.x * 9), y: p.y * asp, sy: 0.7 });
+  for (let py = 0, o = 0; py < H; py++) {
+    const v = (py / W);
+    for (let px = 0; px < W; px++, o += 4) {
+      const u = px / W;
+      let f = 0, wt = 0, R = 0, G = 0, B = 0;
+      for (const q of balls) {
+        const dx = u - q.x, dy = (v - q.y) * q.sy; // sy < 1 stretches a moving blob vertically
+        const w = q.r2 / (dx * dx + dy * dy + 1e-5);
+        f += w; const w2 = w * w; wt += w2; R += q.c[0] * w2; G += q.c[1] * w2; B += q.c[2] * w2;
+      }
+      const a = Math.min(1, Math.max(0, (f - 1) / 0.5));
+      d[o] = R / wt; d[o + 1] = G / wt; d[o + 2] = B / wt; d[o + 3] = 255 * a * a * (3 - 2 * a);
+    }
+  }
+  g.putImageData(lavaImg, 0, 0);
+}
+function fit(c) {
+  const d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); }
+  const x = c.getContext("2d"); x.setTransform(d, 0, 0, d, 0, 0); return { x, w, h };
+}
+function drawField(t) {
+  const c = $("field"), { x, w, h } = fit(c), S = 9, C = 5;
+  const hi = fieldFrozen ? css("--bad") : css("--accent"), lo = css("--meta");
+  if (fieldFrozen) t = 0; // nothing can move, so neither does the field
+  x.clearRect(0, 0, w, h);
+  for (let gy = 0; gy * S < h; gy++) for (let gx = 0; gx * S < w; gx++) {
+    const px = gx * S, py = gy * S;
+    const n = Math.sin(gx * 0.07 + t * 0.5 + Math.sin(gy * 0.11 + t * 0.3) * 2.2) * Math.cos(gy * 0.08 - t * 0.35 + gx * 0.02);
+    const a = Math.max(0, n) * Math.min(1, Math.max(0, (px / w - 0.32) / 0.5)) * (fieldFrozen ? 0.4 : 0.7); // left side stays calm for the big number
+    if (a < 0.06) continue;
+    x.globalAlpha = Math.min(0.9, a); x.fillStyle = a > 0.5 ? hi : lo; x.fillRect(px, py, C, C);
+  }
+  x.globalAlpha = 1;
+}
+function frame(now) {
+  drawLava(now / 1000);
+  drawField(now / 1000);
+  if (!reduced) requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+addEventListener("resize", () => reduced && requestAnimationFrame(frame));
+
+// ── Front door: welcome → unlock (skipped when this tab already holds a valid token) → console ──
+const gname = { cells: null, t0: 0, out: 0 };
+async function sessionOk() {
+  const s = session(); if (!s) return false;
+  try { const r = await fetch("/owner/check", { method: "POST", headers: { "x-owner-token": s.token } }); if (r.status === 401) setSession(null); return r.ok; } catch { return null; }
+}
+function gateStep(which) {
+  $("gWelcome").hidden = which !== "welcome"; $("gUnlock").hidden = which !== "unlock";
+  setTimeout(() => (which === "unlock" ? $("gUnlockBtn") : $("gOpen")).focus(), 60);
+}
+function showGate(which) {
+  if (which === "unlock") { $("gMsg").className = "msg"; $("gMsg").textContent = ""; $("gPairHelp").hidden = true; }
+  $("gate").classList.remove("out"); document.body.classList.add("gated"); document.body.classList.remove("enter");
+  gname.out = 0; buildName(); gateStep(which); requestAnimationFrame(nameFrame);
+}
+function enterConsole() {
+  paintLock();
+  const rs = [...document.querySelectorAll("main > header, main > .hero, .stack > *, .side, main > footer")];
+  rs.forEach((el, i) => { el.classList.add("r"); el.style.setProperty("--i", i); });
+  if (reduced) { document.body.classList.remove("gated"); return; }
+  gname.out = performance.now(); $("gate").classList.add("out");
+  setTimeout(() => { document.body.classList.remove("gated"); document.body.classList.add("enter"); }, 380);
+  setTimeout(() => document.body.classList.remove("enter"), 2200);
+}
+function unlockFailed(text) {
+  $("gMsg").className = "msg"; $("gMsg").textContent = text;
+  $("gUnlock").classList.remove("shake"); void $("gUnlock").offsetWidth; $("gUnlock").classList.add("shake");
+}
+async function post(path, body, headers = {}) {
+  const r = await fetch(path, { method: "POST", headers, body: JSON.stringify(body ?? {}) });
+  return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) };
+}
+$("gOpen").onclick = async () => { (await sessionOk()) || (await localUnlock()) ? enterConsole() : gateStep("unlock"); };
+// Unlock: the owner account signs a one-time message; the signer checks it against the account's keys on chain.
+$("gUnlock").onsubmit = async (e) => {
+  e.preventDefault();
+  $("gMsg").className = "msg"; $("gMsg").textContent = "";
+  await busy($("gUnlockBtn"), "Waiting for Concordium Wallet…", async () => {
+    try {
+      const w = await ensureOwner($("gMsg"));
+      say($("gMsg"), "Sign the message in Concordium Wallet. If no window opened, click the wallet icon in your browser bar.");
+      const c = await post("/owner/challenge");
+      if (!c.ok) return unlockFailed(c.status === 429 ? "Too many unlock attempts. Wait a few minutes and try again." : "The signer couldn't start the unlock. Try again.");
+      const signature = await within(w.signMessage(c.j.account, c.j.message), 180_000);
+      const r = await post("/owner/session", { message: c.j.message, signature });
+      if (!r.ok) return unlockFailed(r.j.error === "unlock request expired" ? "That took too long. Try again." : `That signature isn't from your owner account ${short(c.j.account)}. Select it in Concordium Wallet and try again.`);
+      setSession(r.j); enterConsole(); toast("Owner actions unlocked until " + until(r.j.expiresAt) + ".", "ok");
+    } catch (err) { unlockFailed(err instanceof TypeError ? "Can't reach the signer on this computer." : walletError(err)); }
+  });
+};
+$("gRead").onclick = () => enterConsole();
+$("gNoWallet").onclick = () => { $("gPairHelp").hidden = !$("gPairHelp").hidden; };
+$("lock").onclick = async () => {
+  const s = session();
+  if (!s) return showGate("unlock");
+  setSession(null); post("/owner/logout", {}, { "x-owner-token": s.token }).catch(() => {});
+  toast("Locked. Owner actions need an unlock again.");
+};
+// The signer's one-time link (#pair=…) unlocks this browser without a wallet; the code leaves the address bar at once.
+async function pairFromLink() {
+  const m = location.hash.match(/^#pair=([0-9a-f]{32})$/); if (!m) return false;
+  history.replaceState(null, "", location.pathname);
+  const r = await post("/owner/pair", { code: m[1] }).catch(() => ({ ok: false, j: {} }));
+  if (r.ok) { setSession(r.j); enterConsole(); toast("This browser is paired. Owner actions unlocked until " + until(r.j.expiresAt) + ".", "ok"); return true; }
+  showGate("unlock"); unlockFailed("That link was already used or is from an earlier run of the signer. Unlock with Concordium Wallet, or restart the signer for a new link.");
+  return true;
+}
+paintLock();
+
+// The name is drawn in pixels that gather from dust, shimmer while you wait, and scatter when you go in.
+function buildName() {
+  const c = $("gname"), { w, h } = fit(c), S = 8, cols = Math.floor(w / S), rows = Math.floor(h / S);
+  const o = document.createElement("canvas"); o.width = cols; o.height = rows;
+  const g = o.getContext("2d"), fs = Math.min(cols / 4.6, rows * 0.24);
+  g.fillStyle = "#fff"; g.font = `${fs}px VT323, monospace`; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText("COSIGNET", cols / 2, rows * 0.29);
+  const img = g.getImageData(0, 0, cols, rows).data, cells = [];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const home = img[(y * cols + x) * 4 + 3] > 110;
+    if (!home && Math.random() > 0.012) continue; // sparse dust
+    const a = Math.random() * Math.PI * 2, r = 0.3 + Math.random() * 0.5;
+    cells.push({ hx: x * S, hy: y * S, sx: w / 2 + Math.cos(a) * w * r, sy: h * 0.29 + Math.sin(a) * h * r, home, delay: (x / cols) * 500 + Math.random() * 350,
+      vx: (Math.random() - 0.5) * 9, vy: -2 - Math.random() * 7 });
+  }
+  gname.cells = cells; gname.S = S; gname.t0 = performance.now();
+}
+function nameFrame(now) {
+  if (!document.body.classList.contains("gated") || !gname.cells) return;
+  const c = $("gname"), { x, w, h } = fit(c), S = gname.S, t = now / 1000, accent = css("--accent"), meta = css("--meta");
+  const el = reduced ? 1e9 : now - gname.t0, out = gname.out ? (now - gname.out) / 700 : 0;
+  x.clearRect(0, 0, w, h);
+  for (const k of gname.cells) {
+    let px, py, a;
+    if (k.home) {
+      const e = Math.min(1, Math.max(0, (el - k.delay) / 1300)), q = 1 - Math.pow(1 - e, 3);
+      px = k.sx + (k.hx - k.sx) * q; py = k.sy + (k.hy - k.sy) * q;
+      a = (0.25 + 0.75 * q) * (0.82 + 0.18 * Math.sin(t * 2.2 - k.hx * 0.012)); // a soft light sweep across the letters
+      x.fillStyle = q > 0.92 ? accent : meta;
+    } else {
+      px = (k.hx + t * 10) % w; py = k.hy + Math.sin(t * 0.5 + k.hx * 0.02) * 8; a = 0.2; x.fillStyle = meta;
+    }
+    if (out) { px += k.vx * out * 60; py += k.vy * out * 60 + out * out * 120; a *= Math.max(0, 1 - out); }
+    x.globalAlpha = a; x.fillRect(px, py, S - 2, S - 2);
+  }
+  x.globalAlpha = 1;
+  if (!(out >= 1)) requestAnimationFrame(nameFrame);
+}
+addEventListener("resize", () => document.body.classList.contains("gated") && buildName());
+addEventListener("keydown", (e) => { if (e.key === "Enter" && document.body.classList.contains("gated") && !$("gWelcome").hidden && document.activeElement?.id !== "gOpen") $("gOpen").click(); });
+const welcome = async () => { if (!(await pairFromLink())) showGate("welcome"); };
+(document.fonts ? document.fonts.load("100px VT323").then(welcome, welcome) : welcome());
+
+const themeName = () => document.documentElement.className;
+const paintThemeBtn = () => { $("theme").textContent = themeName() === "dark" ? "Light" : "Dark"; $("theme").setAttribute("aria-label", themeName() === "dark" ? "Switch to light theme" : "Switch to dark theme"); };
+paintThemeBtn();
+let pourRaf = 0;
+$("theme").onclick = () => {
+  const next = themeName() === "dark" ? "light" : "dark";
+  const swap = () => { document.documentElement.className = next; localStorage.setItem("cosignetTheme", next); paintThemeBtn(); if (reduced) requestAnimationFrame(frame); };
+  if (reduced) return swap();
+  cancelAnimationFrame(pourRaf);
+  const c = $("pour"), { x, w, h } = fit(c), bg = css("--bg"), panel = css("--panel"), accent = css("--accent"), S = 10, cells = [];
+  const cols = Math.ceil(w / S), rows = Math.ceil(h / S);
+  for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
+    const k = (q * 7 + r * 3) % 23;
+    cells.push({ x: q * S, y: r * S, vy: 0, col: k === 0 ? accent : k < 6 ? panel : bg, delay: (r / rows) * 420 + Math.random() * 260 + (Math.sin(q * 0.9) + 1) * 90 });
+  }
+  const paint = () => { x.clearRect(0, 0, w, h); for (const k of cells) { x.fillStyle = k.col; x.fillRect(k.x, k.y, S, S); } };
+  paint(); // freeze the old screen as pixels, swap the theme underneath, then let them fall
+  swap();
+  const t0 = performance.now();
+  const step = (now) => {
+    const el = now - t0; let alive = false;
+    for (const k of cells) { if (el > k.delay) { k.vy += 0.9; k.y += k.vy; } if (k.y < h) alive = true; }
+    paint();
+    if (alive) pourRaf = requestAnimationFrame(step); else x.clearRect(0, 0, w, h);
+  };
+  pourRaf = requestAnimationFrame(step);
+};
 </script>
 </body>
 </html>

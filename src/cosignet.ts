@@ -3,22 +3,26 @@
 // Run: node --env-file=.env src/cosignet.ts
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { ExactConcordiumScheme as Client } from "@x402/concordium/exact/client";
 import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePaymentSignatureHeader } from "@x402/core/http";
-import { EXPLORER_TX, GRPC_URL, NETWORK, loadWallet } from "./chain.ts";
+import { EXPLORER, EXPLORER_TX, GRPC_URL, NET_NAME, NETWORK, NETWORK_LABEL, loadWallet } from "./chain.ts";
 import { decide, periodStart, validateMandate, type Mandate, type Spend } from "./policy.ts";
 import { MANDATE_KEY, STATUS_KEY, encodeOnChain, mandateHash } from "./mandate.ts";
 import { accountBadged, agentSpending, onChainFrozen, onChainMandate, recentTransfers } from "./verify.ts";
 import { grpc, mcp, simulate } from "./registry.ts";
-import { AccountAddress } from "@concordium/web-sdk";
+import { AccountAddress, verifyMessageSignature } from "@concordium/web-sdk";
 import { REGISTRY } from "./chain.ts";
 import { dryRun, unsignedUpdate, vaultRef, vaultView, type VaultView } from "./vault-chain.ts";
 
 const PORT = Number(process.env.COSIGNET_PORT ?? 4020);
 const DATA = process.env.COSIGNET_DATA ?? "data";
 const MAX_TIMEOUT_S = 300; // refuse sellers asking for long-lived signed payloads (they could broadcast late)
-const OWNER_TOKEN = process.env.COSIGNET_OWNER_TOKEN ?? randomBytes(16).toString("hex");
+// Optional, for scripts and the CLI only (never shown in the console). Unset = owner actions need a console session.
+const ENV_OWNER_TOKEN = process.env.COSIGNET_OWNER_TOKEN || null;
+// The console has its own name (Chrome sends *.localhost to this computer), so Concordium Wallet keeps a
+// connection for it apart from any other app that ran on 127.0.0.1 or localhost.
+const ORIGIN = `http://cosignet.localhost:${PORT}`;
 // /fetch spends money, so it needs its own secret: a web page can POST to 127.0.0.1 (CORS "simple"
 // request), but it can't add a custom header without a preflight we never answer.
 const AGENT_TOKEN = process.env.COSIGNET_AGENT_TOKEN ?? randomBytes(16).toString("hex");
@@ -105,7 +109,7 @@ async function quote(url: string) {
   const header = r.headers.get("payment-required");
   const pr = header ? decodePaymentRequiredHeader(header) : await r.json();
   const req = pr.accepts.find((a: any) => a.scheme === "exact" && a.network === NETWORK && (a.asset ?? "CCD").toUpperCase() === "CCD");
-  if (!req) throw new Error("seller offers no CCD exact payment on Concordium testnet");
+  if (!req) throw new Error("seller offers no CCD exact payment on this Concordium network");
   if (req.maxTimeoutSeconds > MAX_TIMEOUT_S) throw new Error(`seller maxTimeoutSeconds ${req.maxTimeoutSeconds} > ${MAX_TIMEOUT_S}`);
   return { free: false as const, req };
 }
@@ -229,6 +233,7 @@ function status() {
   const total = s.reduce((a, x) => a + x.amount, 0n);
   return {
     agent: agent.address, mandate: mandate.id, frozen: state.frozen, expiresAt: mandate.expiresAt,
+    network: { name: NET_NAME, label: NETWORK_LABEL, caip2: NETWORK, explorer: EXPLORER },
     badge: reg.badge, tokenId: reg.tokenId, owner: ownerAccount, mandateHash: HASH, mandateDoc: mandate, mandateProblem, limits: L, tiers: mandate.tiers, payees: mandate.payees, ...chain,
     periodRemaining: String(BigInt(L.perPeriod) - period), totalRemaining: String(BigInt(L.total) - total),
     pending: state.entries.filter((e) => e.status === "pending").map(view),
@@ -289,14 +294,77 @@ function nextMandate(p: any): Mandate {
   return m;
 }
 
+// Who may approve, decline and pause. The console opens a session in one of two ways:
+//  1. the owner account signs a one-time message in Concordium Wallet (checked against its keys on chain), or
+//  2. the one-time pairing link the signer prints when it starts (for a browser without the wallet).
+// Scripts may use COSIGNET_OWNER_TOKEN instead. Sessions live in memory only: a restart locks the console.
+// None of this can move money beyond the mandate: approvals still pass every budget check, and the on-chain
+// rules, kill switch and vault need the owner's wallet signature.
+const SESSION_MS = 12 * 3600_000, CHALLENGE_MS = 5 * 60_000, MAX_CHALLENGES = 20;
+const sessions = new Map<string, number>(); // session token → expires (ms)
+const challenges = new Map<string, number>(); // exact message the wallet signs → expires (ms)
+let pairCode = randomBytes(16).toString("hex");
+const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const fromConsole = (req: IncomingMessage) => req.headers.origin === ORIGIN; // the console page itself, nothing else
+const noForeignOrigin = (req: IncomingMessage) => !req.headers.origin || fromConsole(req); // CLI/scripts send none
+function sweep() {
+  const now = Date.now();
+  for (const [k, exp] of sessions) if (exp <= now) sessions.delete(k);
+  for (const [k, exp] of challenges) if (exp <= now) challenges.delete(k);
+}
 function owner(req: IncomingMessage) {
-  const origin = req.headers.origin;
-  return req.headers["x-owner-token"] === OWNER_TOKEN && (!origin || origin === `http://127.0.0.1:${PORT}`);
+  const t = req.headers["x-owner-token"];
+  if (typeof t !== "string" || !t || !noForeignOrigin(req)) return false;
+  sweep();
+  return (ENV_OWNER_TOKEN !== null && same(t, ENV_OWNER_TOKEN)) || sessions.has(t);
+}
+function openSession() {
+  const token = randomBytes(24).toString("hex"), expires = Date.now() + SESSION_MS;
+  sessions.set(token, expires);
+  return { token, expiresAt: new Date(expires).toISOString() };
+}
+function newChallenge() {
+  sweep();
+  if (challenges.size >= MAX_CHALLENGES) return null;
+  const until = new Date(Date.now() + CHALLENGE_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const message = [
+    `Cosignet: unlock owner actions for agent #${reg.tokenId} at ${ORIGIN}`,
+    "Approve, decline and pause payments from this browser for 12 hours.",
+    "Nothing is sent to the chain and no fee is charged.",
+    `Valid until ${until} · code ${randomBytes(12).toString("hex")}`,
+  ].join("\n");
+  challenges.set(message, Date.now() + CHALLENGE_MS);
+  return message;
+}
+// verifyAccountSignature counts keys with Number(), so "0" and "00" would count twice: accept canonical indices only.
+const canonical = (o: unknown): o is Record<string, Record<string, string>> => !!o && typeof o === "object" &&
+  Object.entries(o).every(([k, v]) => /^(0|[1-9]\d{0,2})$/.test(k) && !!v && typeof v === "object" &&
+    Object.entries(v).every(([i, sig]) => /^(0|[1-9]\d{0,2})$/.test(i) && typeof sig === "string" && /^[0-9a-f]{128}$/i.test(sig)));
+async function walletSession(message: unknown, signature: unknown) {
+  if (typeof message !== "string" || !challenges.has(message)) return { error: "expired" };
+  const live = (challenges.get(message) ?? 0) > Date.now();
+  challenges.delete(message); // one use, even when the signature is wrong
+  if (!live) return { error: "expired" };
+  if (!canonical(signature)) return { error: "not_owner" };
+  const info = await grpc().getAccountInfo(AccountAddress.fromBase58(ownerAccount));
+  if (!(await verifyMessageSignature(message, signature, info).catch(() => false))) return { error: "not_owner" };
+  return openSession();
+}
+function pairSession(code: unknown) {
+  if (typeof code !== "string" || !same(code, pairCode)) return null;
+  pairCode = randomBytes(16).toString("hex"); // one use; the next one is printed for another browser
+  console.log(`pairing link used. Next one-time link: ${ORIGIN}/#pair=${pairCode}`);
+  return openSession();
 }
 
 createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
   const [, a, b, id] = url.pathname.split("/");
+  // Only this computer's names for the signer: a web page that rebinds its own domain to 127.0.0.1 is refused.
+  const host = req.headers.host ?? "";
+  if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`, `cosignet.localhost:${PORT}`].includes(host)) return send(res, 421, { error: "unknown host" });
+  // One address for the console, so the wallet connection and the session are both kept for it.
+  if (`http://${host}` !== ORIGIN && req.method === "GET" && a === "") return void res.writeHead(302, { location: `${ORIGIN}/` }).end();
   try {
     if (req.method === "POST" && a === "fetch") {
       if (req.headers["x-agent-token"] !== AGENT_TOKEN || req.headers.origin) return send(res, 401, { error: "agent token required" });
@@ -307,7 +375,7 @@ createServer(async (req, res) => {
     }
     if (req.method === "GET" && a === "status") return send(res, 200, status());
     if (req.method === "GET" && a === "audit") return audit(res, url.searchParams.get("format"));
-    if (req.method === "GET" && a === "") return void res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(readFileSync(new URL("./dashboard.html", import.meta.url)));
+    if (req.method === "GET" && a === "") return void res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(readFileSync(new URL("./dashboard.html", import.meta.url)));
     if (req.method === "GET" && a === "vendor" && b === "concordium.web.min.js") {
       // The Concordium web SDK, served from our own node_modules (no CDN on the owner's console).
       return void res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "max-age=86400" })
@@ -315,8 +383,7 @@ createServer(async (req, res) => {
     }
     if (req.method === "POST" && a === "chain") {
       // Unsigned payloads only: harmless without the owner's wallet signature. Still refuse other web pages.
-      // localhost is accepted too: the wallet remembers connected accounts per origin, so it's a second, fresh origin.
-      if (req.headers.origin && ![`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`].includes(req.headers.origin)) return send(res, 403, { error: "foreign origin" });
+      if (!noForeignOrigin(req)) return send(res, 403, { error: "foreign origin" });
       if (b === "refresh") { await refreshChain(); return send(res, 200, status()); }
       const p = JSON.parse(await body(req));
       if (b === "build" && id === "status") return send(res, 200, await unsignedSetMetadata(STATUS_KEY, Buffer.from(p.frozen ? "frozen" : "active")));
@@ -337,8 +404,25 @@ createServer(async (req, res) => {
         return send(res, 200, { ...(await unsignedSetMetadata(MANDATE_KEY, encodeOnChain(m))), mandate: m, mandateHash: mandateHash(m) });
       }
     }
+    if (req.method === "POST" && a === "owner" && ["local", "challenge", "session", "pair", "logout"].includes(b)) {
+      // Only the console page opens or closes sessions.
+      if (!fromConsole(req)) return send(res, 403, { error: "foreign origin" });
+      // The console on this computer opens a session by itself: only a page served from 127.0.0.1:PORT
+      // (or a program on this machine, which could read the agent key anyway) can send this Origin.
+      if (b === "local") return send(res, 200, openSession());
+      if (b === "challenge") {
+        const message = newChallenge();
+        return message ? send(res, 200, { account: ownerAccount, message }) : send(res, 429, { error: "too many unlock attempts, try again in a few minutes" });
+      }
+      const p = JSON.parse((await body(req)) || "{}");
+      if (b === "logout") { if (typeof req.headers["x-owner-token"] === "string") sessions.delete(req.headers["x-owner-token"]); return send(res, 200, { ok: true }); }
+      if (b === "pair") { const r = pairSession(p.code); return r ? send(res, 200, r) : send(res, 401, { error: "pairing link already used or from an earlier run" }); }
+      const r = await walletSession(p.message, p.signature);
+      return "token" in r ? send(res, 200, r) : send(res, 401, { error: r.error === "expired" ? "unlock request expired" : "signature is not from the owner account" });
+    }
     if (req.method === "POST" && a === "owner") {
       if (!owner(req)) return send(res, 401, { error: "owner token required" });
+      if (b === "check") return send(res, 200, { ok: true, expiresAt: sessions.has(String(req.headers["x-owner-token"])) ? new Date(sessions.get(String(req.headers["x-owner-token"]))!).toISOString() : null }); // changes nothing
       if (b === "freeze") { state.frozen = true; for (const e of state.entries) if (e.status === "pending") Object.assign(e, { status: "cancelled", reason: "frozen" }); save(); return send(res, 200, status()); }
       if (b === "unfreeze") { state.frozen = false; save(); return send(res, 200, status()); }
       const e = state.entries.find((x) => x.id === id && x.status === "pending");
@@ -352,7 +436,7 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, "127.0.0.1", () => {
   console.log(`cosignet: agent ${agent.address}, mandate ${mandate.id}, http://127.0.0.1:${PORT}`);
-  if (!process.env.COSIGNET_OWNER_TOKEN) console.log(`owner token (this run only): ${OWNER_TOKEN}`);
+  console.log(`owner console: ${ORIGIN}/  (unlock with Concordium Wallet, or open this one-time link: ${ORIGIN}/#pair=${pairCode})`);
   if (!process.env.COSIGNET_AGENT_TOKEN) console.log(`agent token (this run only): ${AGENT_TOKEN}`);
 });
 

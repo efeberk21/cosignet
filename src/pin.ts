@@ -10,7 +10,7 @@
 //   node --env-file=.env src/pin.ts pull       copy the on-chain mandate into registry/mandate.json (after a dashboard edit)
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { NETWORK, REGISTRY, loadWallet } from "./chain.ts";
+import { EXPLORER_TX, NET_NAME, NETWORK, REGISTRY, loadWallet } from "./chain.ts";
 import { mcp, simulate, submit } from "./registry.ts";
 import { MANDATE_KEY, STATUS_KEY, decodeOnChain, encodeOnChain, mandateHash } from "./mandate.ts";
 import { validateMandate, type Mandate } from "./policy.ts";
@@ -38,7 +38,7 @@ async function send(label: string, built: any) {
   const sim = await simulate(owner, built);
   if (!sim.ok) throw new Error(`${label} would be rejected: ${sim.reason?.rejectReason}`);
   const r = await submit(owner, built);
-  console.log(`${label}: https://ccdexplorer.io/testnet/transactions/${r.hash}`);
+  console.log(`${label}: ${EXPLORER_TX(r.hash)}`);
   return r;
 }
 
@@ -90,7 +90,7 @@ if (cmd === "register") {
   const local = readFileSync(CARD_FILE, "utf8");
   const published = await (await fetch(CARD_URI, { cache: "no-store" })).text();
   if (sha256(published) !== sha256(local)) throw new Error("published card differs from local file — push it and wait for the CDN (~5 min)");
-  const q = new URLSearchParams({ metadata_hash_hex: sha256(local), agent_uri: CARD_URI, sender: owner.address });
+  const q = new URLSearchParams({ metadata_hash_hex: sha256(local), agent_uri: CARD_URI, sender: owner.address, network: NET_NAME });
   const r = await fetch(`https://agent-registry-mcp.concordium.com/v1/build-set-agent-uri/${JSON.parse(readFileSync(AGENT_FILE, "utf8")).badge}?${q}`);
   if (!r.ok) throw new Error(`build-set-agent-uri: ${r.status} ${await r.text()}`);
   await send("setAgentURI", await r.json());

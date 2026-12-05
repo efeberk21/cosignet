@@ -5,9 +5,8 @@
 import { mcp } from "./registry.ts";
 import { MANDATE_KEY, STATUS_KEY, decodeOnChain, mandateHash } from "./mandate.ts";
 import { periodStart, type Mandate } from "./policy.ts";
-import { REGISTRY } from "./chain.ts";
+import { REGISTRY, WALLET_PROXY } from "./chain.ts";
 
-const WALLET_PROXY = process.env.WALLET_PROXY_URL ?? "https://wallet-proxy.testnet.concordium.com";
 
 export type Verdict =
   | { ok: true; mandate: Mandate; badge: string; spent: { period: string; total: string } }
