@@ -9,9 +9,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=VT323&display=swap" rel="stylesheet">
 <style>
   .dark { --bg:#000; --panel:#0F0F11; --panel2:#17171A; --line:#1E1E22; --ctl:#3A3A40; --ink:#F4F4F5; --muted:#A1A1AA; --meta:#8A8A93;
-    --accent:#2F7BFF; --accentTint:rgba(47,123,255,.16); --onAccent:#000; --bad:#FF7A5C; --badTint:rgba(255,122,92,.14); --onBad:#000; --spent:#2A2A30; --lava:.7; color-scheme: dark; }
+    --accent:#2F7BFF; --accentTint:rgba(47,123,255,.16); --onAccent:#000; --bad:#FF7A5C; --badTint:rgba(255,122,92,.14); --onBad:#000; --spent:#2A2A30; --lava:.8; color-scheme: dark; }
   .light { --bg:#F6F6F7; --panel:#FFF; --panel2:#F4F4F5; --line:#E7E7EA; --ctl:#D1D1D6; --ink:#111113; --muted:#52525B; --meta:#6B6B73;
-    --accent:#1F5FE0; --accentTint:rgba(31,95,224,.1); --onAccent:#FFF; --bad:#C8442B; --badTint:rgba(200,68,43,.1); --onBad:#FFF; --spent:#D9D9DE; --lava:.4; color-scheme: light; }
+    --accent:#1F5FE0; --accentTint:rgba(31,95,224,.1); --onAccent:#FFF; --bad:#C8442B; --badTint:rgba(200,68,43,.1); --onBad:#FFF; --spent:#D9D9DE; --lava:.35; color-scheme: light; }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; } /* pills, chips and counters set their own display */
   html, body { margin: 0; background: var(--bg); }
@@ -40,8 +40,8 @@
   h2 { margin: 0; font-size: 16px; font-weight: 600; }
   .muted { color: var(--muted); } .meta { color: var(--meta); } .t-ok { color: var(--accent); } .t-bad { color: var(--bad); }
 
-  /* lava lamp: a low-res metaball field, upscaled and softened, so blobs merge and their colours mix */
-  #lava { position: fixed; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); pointer-events: none; z-index: 0; opacity: var(--lava); filter: blur(22px) saturate(1.25); -webkit-mask-image: radial-gradient(130% 100% at 50% 50%, #000 55%, transparent 100%); mask-image: radial-gradient(130% 100% at 50% 50%, #000 55%, transparent 100%); }
+  /* backdrop: an LED wall drawn on a canvas (see drawLava) */
+  #lava { position: fixed; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); pointer-events: none; z-index: 0; opacity: var(--lava); filter: drop-shadow(0 0 6px rgba(80,140,255,.35)); }
   #pour { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; display: block; }
   @media (prefers-reduced-motion: reduce) { button { transition: none; } }
 
@@ -115,7 +115,7 @@
   body.gated { overflow: hidden; } body.gated main { visibility: hidden; }
   #gate { position: fixed; inset: 0; z-index: 40; display: none; background: color-mix(in srgb, var(--bg) 45%, transparent); transition: background-color .6s; }
   body.gated #gate { display: block; }
-  #gname { position: absolute; inset: 0; width: 100%; height: 100%; display: block; filter: drop-shadow(0 0 20px rgba(47,123,255,.5)) drop-shadow(0 0 6px rgba(255,130,60,.3)); }
+  #gname { position: absolute; inset: 0; width: 100%; height: 100%; display: block; filter: drop-shadow(0 0 22px rgba(255,120,60,.45)) drop-shadow(0 0 4px rgba(255,170,90,.35)); }
   .gIn { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 46vh 24px 40px; text-align: center;
     transition: opacity .45s ease, transform .6s cubic-bezier(.2,.8,.2,1); }
   .gStep { display: flex; flex-direction: column; align-items: center; gap: 18px; animation: gIn .7s cubic-bezier(.2,.8,.2,1) both; }
@@ -658,44 +658,30 @@ async function refresh() {
 }
 refresh(); setInterval(refresh, 1500); walletWatch();
 
-// ── Look: lava lamp in the background, pixel flow field in the hero, pixel-pour theme switch ──
+// ── Look: LED-wall backdrop, pixel flow field in the hero, pixel-pour theme switch ──
 let fieldFrozen = false;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-// Lava lamp: wax blobs rise and sink on slow cycles, merge where they meet (metaball field) and mix their colours.
-const WAX = [[47,123,255],[255,122,92],[214,90,255],[110,90,255],[56,198,255],[255,110,150],[30,84,230],[160,100,255]];
-const lava = WAX.map((c, i) => ({ c, r: 0.026 + (i % 3) * 0.009, x0: 0.06 + ((i * 0.37) % 1) * 0.88, per: 30 + i * 5.3, ph: i * 2.1}));
-// a soft pool at each end of the lamp, kept small so the middle stays calm
-const pools = [{ c: [255,110,120], r: 0.09, x: 0.3, y: 1.1 }, { c: [255,150,90], r: 0.07, x: 0.78, y: 1.09 }, { c: [60,110,255], r: 0.07, x: 0.62, y: -0.07 }];
-let lavaImg = null;
+// LED wall: the whole backdrop is a pixel matrix, the same language as the wordmark. Slow light waves roll across it in
+// blue (left) and orange (right), quantised to a few brightness steps so it reads as lit pixels.
+const LED_BLUE = [47, 123, 255], LED_ORANGE = [255, 138, 76];
 function drawLava(t) {
-  const c = $("lava"), W = 132, H = Math.max(40, Math.round(W * c.clientHeight / Math.max(1, c.clientWidth)));
-  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; lavaImg = null; }
-  const g = c.getContext("2d"), asp = H / W;
-  lavaImg ??= g.createImageData(W, H);
-  const d = lavaImg.data, balls = [];
-  for (const b of lava) {
-    const s = Math.sin((t / b.per) * Math.PI * 2 + b.ph); // -1 bottom … 1 top; eased so blobs linger at the ends
-    const y = 0.5 - 0.62 * Math.sign(s) * Math.pow(Math.abs(s), 0.7);
-    const x = b.x0 + 0.05 * Math.sin(t * 0.07 + b.ph * 1.3);
-    const r = b.r * (1 + 0.12 * Math.sin(t * 0.21 + b.ph));
-    balls.push({ c: b.c, r2: r * r, x, y: y * asp, sy: 1 - 0.18 * Math.abs(Math.cos((t / b.per) * Math.PI * 2 + b.ph)) });
+  const c = $("lava"), { x, w, h } = fit(c), S = 14, C = 10, cols = Math.ceil(w / S), rows = Math.ceil(h / S);
+  x.clearRect(0, 0, w, h);
+  for (let gy = 0; gy < rows; gy++) for (let gx = 0; gx < cols; gx++) {
+    const u = gx / cols, v = gy / rows;
+    // two interfering waves, one drifting right, one rising; values in 0..1
+    let n = 0.5 + 0.25 * Math.sin(gx * 0.055 + t * 0.35 + Math.sin(gy * 0.07 + t * 0.22) * 2.1) + 0.25 * Math.cos(gy * 0.06 - t * 0.28 + gx * 0.025);
+    n *= 0.35 + 0.65 * Math.min(1, Math.hypot(u - 0.5, (v - 0.45) * 0.8) * 1.9); // quieter in the middle, where the content sits
+    const px = gx * S, py = gy * S;
+    const lvl = Math.floor(Math.min(1, n) * 6) - 2; // 0..3 visible steps
+    const twinkle = (Math.sin(gx * 12.9898 + gy * 78.233 + Math.floor(t * 0.6) * 3.7) * 43758.5453) % 1; // a few pixels flicker
+    if (lvl < 1 && !(twinkle > 0.985)) continue;
+    const L = Math.max(1, lvl), m = u, col = [0, 1, 2].map((i) => LED_BLUE[i] + (LED_ORANGE[i] - LED_BLUE[i]) * Math.pow(m, 1.4) | 0);
+    x.globalAlpha = Math.min(0.9, 0.08 + L * 0.13);
+    x.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`;
+    x.beginPath(); x.roundRect(px, py, C, C, 2.5); x.fill();
   }
-  for (const p of pools) balls.push({ c: p.c, r2: p.r * p.r, x: p.x + 0.04 * Math.sin(t * 0.05 + p.x * 9), y: p.y * asp, sy: 0.7 });
-  for (let py = 0, o = 0; py < H; py++) {
-    const v = (py / W);
-    for (let px = 0; px < W; px++, o += 4) {
-      const u = px / W;
-      let f = 0, wt = 0, R = 0, G = 0, B = 0;
-      for (const q of balls) {
-        const dx = u - q.x, dy = (v - q.y) * q.sy; // sy < 1 stretches a moving blob vertically
-        const w = q.r2 / (dx * dx + dy * dy + 1e-5);
-        f += w; const w2 = w * w; wt += w2; R += q.c[0] * w2; G += q.c[1] * w2; B += q.c[2] * w2;
-      }
-      const a = Math.min(1, Math.max(0, (f - 1) / 0.5));
-      d[o] = R / wt; d[o + 1] = G / wt; d[o + 2] = B / wt; d[o + 3] = 255 * a * a * (3 - 2 * a);
-    }
-  }
-  g.putImageData(lavaImg, 0, 0);
+  x.globalAlpha = 1;
 }
 function fit(c) {
   const d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
@@ -793,48 +779,47 @@ async function pairFromLink() {
 }
 paintLock();
 
-// The name is drawn in pixels that gather from dust, shimmer while you wait, and scatter when you go in.
+// The name is drawn from a hand-made 5x7 pixel font: pixels gather from the air, shimmer while you wait, and scatter when you go in.
+const GLYPHS = {
+  C: [".XXX.", "X...X", "X....", "X....", "X....", "X...X", ".XXX."],
+  O: [".XXX.", "X...X", "X...X", "X...X", "X...X", "X...X", ".XXX."],
+  S: [".XXXX", "X....", "X....", ".XXX.", "....X", "....X", "XXXX."],
+  I: ["XXXXX", "..X..", "..X..", "..X..", "..X..", "..X..", "XXXXX"],
+  G: [".XXX.", "X...X", "X....", "X.XXX", "X...X", "X...X", ".XXX."],
+  N: ["X...X", "XX..X", "XX..X", "X.X.X", "X..XX", "X..XX", "X...X"],
+  E: ["XXXXX", "X....", "X....", "XXXX.", "X....", "X....", "XXXXX"],
+  T: ["XXXXX", "..X..", "..X..", "..X..", "..X..", "..X..", "..X.."],
+};
 function buildName() {
-  const c = $("gname"), { w, h } = fit(c), S = 5, cols = Math.floor(w / S), rows = Math.floor(h / S);
-  const o = document.createElement("canvas"); o.width = cols; o.height = rows;
-  const g = o.getContext("2d"), fs = Math.min(cols / 4.6, rows * 0.24);
-  g.fillStyle = "#fff"; g.font = `${fs}px VT323, monospace`; g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillText("COSIGNET", cols / 2, rows * 0.29);
-  const img = g.getImageData(0, 0, cols, rows).data, cells = [];
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-    const on = (i, j) => i >= 0 && j >= 0 && i < cols && j < rows && img[(j * cols + i) * 4 + 3] > 110;
-    const body = on(x, y), edge = !body && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)); // edge = a one-pixel outline around the letters
-    if (!body && !edge) continue; // only the letters and their outline; no stray dust
-    const home = true, a = Math.random() * Math.PI * 2, r = 0.3 + Math.random() * 0.5;
-    cells.push({ hx: x * S, hy: y * S, u: x / cols, edge, sx: w / 2 + Math.cos(a) * w * r, sy: h * 0.29 + Math.sin(a) * h * r, home, delay: (x / cols) * 500 + Math.random() * 350,
-      vx: (Math.random() - 0.5) * 9, vy: -2 - Math.random() * 7 });
-  }
-  gname.cells = cells; gname.S = S; gname.t0 = performance.now();
+  const c = $("gname"), { w, h } = fit(c), word = "COSIGNET", cw = word.length * 5 + (word.length - 1), S = Math.max(8, Math.min(20, Math.floor(w * 0.6 / cw))), s = S / 2; // each font pixel is 2x2 fine cells: bold, solid strokes
+  const x0 = Math.round((w - cw * S) / 2), y0 = Math.round(h * 0.29 - 3.5 * S), cells = [];
+  [...word].forEach((ch, li) => GLYPHS[ch].forEach((row, gy) => [...row].forEach((v, gx) => {
+    if (v !== "X") return;
+    const col = li * 6 + gx;
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+      const a = Math.random() * Math.PI * 2, r = 0.25 + Math.random() * 0.55;
+      cells.push({ hx: x0 + (col * 2 + dx) * s, hy: y0 + (gy * 2 + dy) * s, row: (gy * 2 + dy) / 2, col: col + dx / 2, sx: w / 2 + Math.cos(a) * w * r, sy: h * 0.29 + Math.sin(a) * h * r, delay: (col / cw) * 520 + Math.random() * 380,
+        vx: (Math.random() - 0.5) * 9, vy: -2 - Math.random() * 7 });
+    }
+  })));
+  gname.cells = cells; gname.S = s; gname.cw = cw; gname.t0 = performance.now();
 }
-const STOPS = [[255,176,72],[255,138,76],[255,102,92]];
-function grad(u, rim = 0, light = false) { // u 0..1 across the word; rim mixes toward white (dark theme) or deep blue (light)
-  const p = Math.min(0.999, Math.max(0, u)) * 2, i = p | 0, f = p - i, a = STOPS[i], b = STOPS[i + 1], t = light ? [10, 30, 120] : [255, 255, 255];
-  const m = (k) => (a[k] + (b[k] - a[k]) * f) * (1 - rim) + t[k] * rim | 0;
-  return `rgb(${m(0)},${m(1)},${m(2)})`;
-}
+const TOP = [255, 190, 82], BOT = [255, 98, 96]; // amber at the top of each letter, coral at the bottom
 function nameFrame(now) {
   if (!document.body.classList.contains("gated") || !gname.cells) return;
-  const c = $("gname"), { x, w, h } = fit(c), S = gname.S, t = now / 1000, meta = css("--meta"), light = document.documentElement.classList.contains("light") || document.body.classList.contains("light");
-  const el = reduced ? 1e9 : now - gname.t0, out = gname.out ? (now - gname.out) / 700 : 0;
+  const c = $("gname"), { x, w, h } = fit(c), S = gname.S, t = now / 1000, meta = css("--meta");
+  const el = reduced ? 1e9 : now - gname.t0, out = gname.out ? (now - gname.out) / 700 : 0, rad = S * 0.22, sz = S - 1;
   x.clearRect(0, 0, w, h);
   for (const k of gname.cells) {
-    let px, py, a;
-    if (k.home) {
-      const e = Math.min(1, Math.max(0, (el - k.delay) / 1300)), q = 1 - Math.pow(1 - e, 3);
-      px = k.sx + (k.hx - k.sx) * q; py = k.sy + (k.hy - k.sy) * q;
-      a = (0.25 + 0.75 * q) * (0.82 + 0.18 * Math.sin(t * 2.2 - k.hx * 0.012)); // a soft light sweep across the letters
-      x.fillStyle = q < 0.6 ? meta : k.edge ? (light ? "#1F5FE0" : "#2F7BFF") : grad(k.u); // orange body, electric-blue outline (the console's accent)
-    } else {
-      px = (k.hx + t * 10) % w; py = k.hy + Math.sin(t * 0.5 + k.hx * 0.02) * 8; a = 0.2; x.fillStyle = meta;
-    }
+    const e = Math.min(1, Math.max(0, (el - k.delay) / 1300)), q = 1 - Math.pow(1 - e, 3);
+    let px = k.sx + (k.hx - k.sx) * q, py = k.sy + (k.hy - k.sy) * q;
+    const sweep = 0.5 + 0.5 * Math.sin(t * 1.6 - k.col * 0.22), f = k.row / 6; // a light band slides across the letters
+    let a = (0.25 + 0.75 * q) * (0.86 + 0.14 * sweep);
     if (out) { px += k.vx * out * 60; py += k.vy * out * 60 + out * out * 120; a *= Math.max(0, 1 - out); }
-    x.globalAlpha = a; x.fillRect(px, py, S - 1, S - 1);
-  }
+    const m = (i) => TOP[i] + (BOT[i] - TOP[i]) * f + 40 * sweep * (q > 0.9 ? 1 : 0) | 0;
+    x.globalAlpha = a; x.fillStyle = q < 0.55 ? meta : `rgb(${Math.min(255, m(0))},${Math.min(255, m(1))},${Math.min(255, m(2))})`;
+    x.beginPath(); x.roundRect(px, py, sz, sz, rad); x.fill();
+      }
   x.globalAlpha = 1;
   if (!(out >= 1)) requestAnimationFrame(nameFrame);
 }
