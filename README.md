@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/banner.png" alt="Cosignet: your agent's seal of authority, with limits you set" width="100%"></p>
+
 # Cosignet
 
 > **Your agent's seal of authority — with limits you set.**

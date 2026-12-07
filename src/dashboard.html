@@ -61,7 +61,7 @@
   .blocks { display: flex; gap: 3px; } .blocks i { width: 12px; height: 12px; border-radius: 3px; background: var(--spent); } .blocks i.on { background: var(--accent); }
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; flex: 1 1 520px; max-width: 620px; }
   .stat { padding: 16px; } .stat .fig { font-size: 44px; margin-top: 8px; } .stat small { display: block; color: var(--meta); font-size: 12px; line-height: 16px; margin-top: 4px; }
-  .stat.risk { background: var(--badTint); box-shadow: inset 0 0 0 1px var(--bad); } .stat.risk > div:first-child { color: var(--bad); }
+  .stat.risk { background: linear-gradient(var(--badTint), var(--badTint)), var(--panel); box-shadow: inset 0 0 0 1px var(--bad); } .stat.risk > div:first-child { color: var(--bad); }
 
   .cols { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
   .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
