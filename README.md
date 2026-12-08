@@ -4,7 +4,7 @@
 
 > **Your agent's seal of authority — with limits you set.**
 
-[**Demo video**](https://youtu.be/1Adxaa4grB8) · [**First sponsored payment on CCDExplorer**](https://ccdexplorer.io/testnet/transaction/b1c219c7a3aa7373cbe104eea5caeb2ffeebded0b7e35a1d446eb7e6f86060fa) · [**Mandate spec**](spec/mandate-extension-v1.md) · [**Agent badge check**](https://agent-registry-mcp.concordium.com/v1/check-badge/JyP9WHRqdgpnQ3Ut26w9b?network=testnet)
+[**Demo video**](https://youtu.be/1Adxaa4grB8) · [**Live demo**](https://cosignet.vercel.app/mainpage) (read-only console, a snapshot of the real signer) · [**First sponsored payment on CCDExplorer**](https://ccdexplorer.io/testnet/transaction/b1c219c7a3aa7373cbe104eea5caeb2ffeebded0b7e35a1d446eb7e6f86060fa) · [**Mandate spec**](spec/mandate-extension-v1.md) · [**Agent badge check**](https://agent-registry-mcp.concordium.com/v1/check-badge/JyP9WHRqdgpnQ3Ut26w9b?network=testnet)
 
 A *signet* is the seal that made a decree valid and hard to forge. **Cosignet** makes you the co-signer of every payment your AI agent makes: the agent signs, and your mandate on chain decides whether that signature counts.
 
